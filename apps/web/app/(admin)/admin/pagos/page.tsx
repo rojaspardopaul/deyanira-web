@@ -105,7 +105,13 @@ export default function AdminPagosPage() {
                   </div>
 
                   <div className="text-right text-sm">
-                    <p className="text-gray-900 font-bold">{money(p.depositPen)} <span className="text-xs font-normal text-gray-400">adelanto</span></p>
+                    {/* Pagado = lo que realmente entró (paidPen); el adelanto requerido
+                        (depositPen, ej. 50%) puede diferir si el cliente abonó otro monto. */}
+                    {Number(p.paidPen) > 0 ? (
+                      <p className="text-gray-900 font-bold">{money(p.paidPen)} <span className="text-xs font-normal text-gray-400">pagado</span></p>
+                    ) : (
+                      <p className="text-gray-900 font-bold">{money(p.depositPen)} <span className="text-xs font-normal text-gray-400">adelanto requerido</span></p>
+                    )}
                     <p className="text-xs text-gray-500">Total {money(p.totalPen)} · Saldo {money(p.balancePen)}</p>
                     <p className="text-[11px] text-gray-400 capitalize">{(p.method as string) || '—'}</p>
                   </div>

@@ -178,7 +178,13 @@ function renderBookingReceiptHtml({ payment, appointments = [], package: pkg = n
 
       <div class="totals">
         <div class="line grand"><span>Total de la reserva</span><span>${money(total)}</span></div>
-        <div class="line sep deposit"><span>Adelanto pagado (${esc(String(payment.depositPercent || 0))}%)</span><span>− ${money(adelanto)}</span></div>
+        <div class="line sep deposit"><span>Adelanto pagado${
+          // El "(50%)" solo cuando lo pagado coincide con el adelanto calculado;
+          // si el cliente abonó otro monto (ej. S/500 sobre un 50% de S/475), el
+          // porcentaje sería engañoso.
+          adelanto === Number(payment.depositPen || 0) && payment.depositPercent
+            ? ` (${esc(String(payment.depositPercent))}%)` : ''
+        }</span><span>− ${money(adelanto)}</span></div>
         <div class="balance"><span>Saldo a pagar el día del servicio</span><span>${money(saldo)}</span></div>
       </div>
 
