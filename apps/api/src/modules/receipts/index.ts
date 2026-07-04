@@ -10,10 +10,16 @@ import { AgregarPagoRecibo } from './application/AgregarPagoRecibo';
 import { AnularRecibo } from './application/AnularRecibo';
 import { GenerarPDFRecibo } from './application/GenerarPDFRecibo';
 import { EnviarReciboPorCorreo } from './application/EnviarReciboPorCorreo';
+import { GenerarPDFContrato } from './application/GenerarPDFContrato';
+import { EnviarContratoPorCorreo } from './application/EnviarContratoPorCorreo';
+import { GuardarContrato } from './application/GuardarContrato';
+import { ObtenerContrato } from './application/ObtenerContrato';
 import { ListarBookingsCliente } from './application/ListarBookingsCliente';
+import { ObtenerDetalleReserva } from './application/ObtenerDetalleReserva';
 
 import { PrismaReciboRepository } from './infrastructure/PrismaReciboRepository';
 import { ReciboRendererLib } from './infrastructure/ReciboRendererLib';
+import { ContratoRendererLib } from './infrastructure/ContratoRendererLib';
 import { PdfPuppeteer } from './infrastructure/PdfPuppeteer';
 import { NotificadorRecibosEmail } from './infrastructure/NotificadorRecibosEmail';
 
@@ -25,7 +31,12 @@ export interface ModuloRecibos {
   readonly anularRecibo: AnularRecibo;
   readonly generarPDF: GenerarPDFRecibo;
   readonly enviarPorCorreo: EnviarReciboPorCorreo;
+  readonly generarPDFContrato: GenerarPDFContrato;
+  readonly enviarContratoPorCorreo: EnviarContratoPorCorreo;
+  readonly guardarContrato: GuardarContrato;
+  readonly obtenerContrato: ObtenerContrato;
   readonly listarBookingsCliente: ListarBookingsCliente;
+  readonly obtenerDetalleReserva: ObtenerDetalleReserva;
 }
 
 let cache: ModuloRecibos | null = null;
@@ -34,6 +45,7 @@ export function crearModuloRecibos(): ModuloRecibos {
   if (cache) return cache;
   const repo = new PrismaReciboRepository(prisma);
   const renderer = new ReciboRendererLib();
+  const contratoRenderer = new ContratoRendererLib();
   const pdf = new PdfPuppeteer();
   const notificador = new NotificadorRecibosEmail();
 
@@ -45,7 +57,12 @@ export function crearModuloRecibos(): ModuloRecibos {
     anularRecibo: new AnularRecibo(repo),
     generarPDF: new GenerarPDFRecibo(repo, renderer, pdf),
     enviarPorCorreo: new EnviarReciboPorCorreo(repo, renderer, pdf, notificador),
+    generarPDFContrato: new GenerarPDFContrato(repo, contratoRenderer, pdf),
+    enviarContratoPorCorreo: new EnviarContratoPorCorreo(repo, contratoRenderer, pdf, notificador),
+    guardarContrato: new GuardarContrato(repo),
+    obtenerContrato: new ObtenerContrato(repo),
     listarBookingsCliente: new ListarBookingsCliente(repo),
+    obtenerDetalleReserva: new ObtenerDetalleReserva(repo),
   };
   return cache;
 }

@@ -38,9 +38,10 @@ export function adminApi(_legacyToken?: string | null) {
       // Confirma todas las citas de un paquete en una fecha y envía UN solo email
       confirmGroup: (packageId: string, date: string, customerKey: string) =>
         apiFetch<{ ok: true; count: number }>(`/admin/appointments/confirm-group`, mut('POST', { packageId, date, customerKey })),
-      // Variante moderna por bookingGroupId (calendario): mismo endpoint, un email
-      confirmGroupByBooking: (bookingGroupId: string, date: string) =>
-        apiFetch<{ ok: true; count: number }>(`/admin/appointments/confirm-group`, mut('POST', { bookingGroupId, date })),
+      // Variante moderna por bookingGroupId (calendario): mismo endpoint, un email.
+      // Sin `date` confirma TODO el grupo (incluye adicionales en otras fechas).
+      confirmGroupByBooking: (bookingGroupId: string, date?: string) =>
+        apiFetch<{ ok: true; count: number }>(`/admin/appointments/confirm-group`, mut('POST', { bookingGroupId, ...(date ? { date } : {}) })),
       // Rechaza (cancela) todas las citas del grupo en esa fecha + UN email de rechazo
       rejectGroup: (bookingGroupId: string, date: string) =>
         apiFetch<{ ok: true; count: number }>(`/admin/appointments/reject-group`, mut('POST', { bookingGroupId, date })),
@@ -48,6 +49,10 @@ export function adminApi(_legacyToken?: string | null) {
       createPackage: (data: unknown) =>
         apiFetch<{ bookingGroupId: string; appointments: unknown[]; bookingPaymentId: string | null; receiptNumber: string | null }>(
           '/admin/appointments/package', mut('POST', data)),
+      // Reserva "a medida": servicios agrupados con precio editable, sin paquete.
+      createCustom: (data: unknown) =>
+        apiFetch<{ bookingGroupId: string; appointments: unknown[]; bookingPaymentId: string | null; receiptNumber: string | null }>(
+          '/admin/appointments/custom', mut('POST', data)),
     },
     bookingPayments: {
       list: (status?: string) =>
@@ -124,6 +129,7 @@ export function adminApi(_legacyToken?: string | null) {
     packages: {
       list: (eventTypeId?: string) =>
         apiFetch<unknown[]>(`/admin/packages${eventTypeId ? `?eventTypeId=${encodeURIComponent(eventTypeId)}` : ''}`, getReq()),
+      get: (id: string) => apiFetch<unknown>(`/admin/packages/${encodeURIComponent(id)}`, getReq()),
       create: (data: unknown) => apiFetch<unknown>('/admin/packages', mut('POST', data)),
       update: (id: string, data: unknown) => apiFetch<unknown>(`/admin/packages/${encodeURIComponent(id)}`, mut('PATCH', data)),
       delete: (id: string) => apiFetch<unknown>(`/admin/packages/${encodeURIComponent(id)}`, mut('DELETE')),

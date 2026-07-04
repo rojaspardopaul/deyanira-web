@@ -18,6 +18,7 @@ const { crearRouterAdminAdelantos } = require('../../modules/booking-payments/pr
 const { crearRouterAdminRecibos } = require('../../modules/receipts/presentation/receipts.admin.routes');
 const { crearRouterAdminFinanzas } = require('../../modules/financial/presentation/financial.admin.routes');
 const { sendOrderStatusUpdate, sendReclamacionRespuesta } = require('../../lib/notifications/email');
+const { ajustarStockPorCambioEstado } = require('../../lib/orderStock');
 const { randomUUID } = require('crypto');
 
 const router = Router();
@@ -650,10 +651,20 @@ router.get('/orders', async (req, res, next) => {
 router.patch('/orders/:id', validate({ params: S.IdParam, body: S.OrderUpdate }), async (req, res, next) => {
   try {
     const data = pick(req.body, ['status', 'paymentStatus']);
-    const order = await prisma.order.update({
-      where: { id: req.params.id },
-      data,
-      include: { items: true },
+    // Transacción: el cambio de estado ajusta stock (cancelar repone; reactivar
+    // vuelve a descontar con guard) de forma atómica con la actualización.
+    const order = await prisma.$transaction(async (tx) => {
+      const prev = await tx.order.findUnique({
+        where: { id: req.params.id },
+        include: { items: true },
+      });
+      if (!prev) throw BadRequest('Pedido no encontrado');
+      await ajustarStockPorCambioEstado(tx, prev, data.status);
+      return tx.order.update({
+        where: { id: req.params.id },
+        data,
+        include: { items: true },
+      });
     });
 
     // Enviar email de actualización si el estado del pedido cambió y hay email

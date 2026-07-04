@@ -53,6 +53,7 @@ function crearDeps(o: DepsOverrides = {}) {
     contarActivasDeCliente: vi.fn(async () => o.activasCliente ?? 0),
     contarActivasRecientesDeInvitado: vi.fn(async () => o.recientesInvitado ?? 0),
     asegurarCliente: vi.fn(async () => {}),
+    asegurarClienteWalkIn: vi.fn(async () => 'cust-walkin'),
     guardar: vi.fn(async (_c, cita: Cita) => {
       guardadas.push(cita);
       return persistida(cita);

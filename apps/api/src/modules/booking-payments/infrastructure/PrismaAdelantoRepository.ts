@@ -52,7 +52,11 @@ export class PrismaAdelantoRepository implements AdelantoRepositorio {
     if (filtros.bookingGroupId) where.bookingGroupId = filtros.bookingGroupId;
     const rows = await this.prisma.bookingPayment.findMany({
       where,
-      include: { package: { select: { id: true, name: true } } },
+      include: {
+        package: { select: { id: true, name: true } },
+        // Recibo formal que absorbió este adelanto (para mostrar "facturado en REC-…").
+        invoicedByReceipt: { select: { id: true, receiptNumber: true } },
+      },
       orderBy: { createdAt: 'desc' },
       take: filtros.bookingGroupId ? 1 : 200,
     });

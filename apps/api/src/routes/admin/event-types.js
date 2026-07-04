@@ -131,6 +131,49 @@ router.get('/packages', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// GET /api/admin/packages/:id — detalle completo para reservas manuales.
+// A diferencia del endpoint público, aquí NO se filtra por isActive: el admin
+// puede reservar paquetes hechos a medida que NO están publicados en la web.
+router.get('/packages/:id', async (req, res, next) => {
+  try {
+    if (!UUID_RE.test(req.params.id)) return res.status(400).json({ error: 'ID inválido' });
+    const pkg = await prisma.servicePackage.findUnique({
+      where: { id: req.params.id },
+      include: {
+        items: {
+          orderBy: { sortOrder: 'asc' },
+          include: { service: { select: { id: true, name: true, duration: true } } },
+        },
+        trialAddonService: { select: { id: true, name: true, duration: true, daysBeforeMain: true } },
+      },
+    });
+    if (!pkg) return res.status(404).json({ error: 'Paquete no encontrado' });
+    res.json({
+      id: pkg.id,
+      name: pkg.name,
+      pricePen: Number(pkg.pricePen),
+      isActive: pkg.isActive,
+      requiresDeposit: pkg.requiresDeposit,
+      depositPercent: pkg.depositPercent,
+      items: pkg.items.map((it) => ({
+        id: it.id,
+        label: it.label,
+        serviceId: it.serviceId,
+        duration: it.service?.duration,
+      })),
+      trialAddon: pkg.trialAddonService
+        ? {
+            serviceId: pkg.trialAddonService.id,
+            name: pkg.trialAddonService.name,
+            duration: pkg.trialAddonService.duration,
+            extraPricePen: pkg.trialAddonPricePen != null ? Number(pkg.trialAddonPricePen) : 0,
+            daysBeforeMain: pkg.trialAddonService.daysBeforeMain,
+          }
+        : null,
+    });
+  } catch (err) { next(err); }
+});
+
 router.post('/packages', async (req, res, next) => {
   try {
     const data = pick(req.body, [

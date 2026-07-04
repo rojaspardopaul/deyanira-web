@@ -392,6 +392,13 @@ model Appointment {
   atHomeExtraPen Decimal?        @map("at_home_extra_pen") @db.Decimal(10, 2)
   // El cliente recoge y devuelve a la estilista (sin recargo de movilidad).
   clientPickup   Boolean         @default(false) @map("client_pickup")
+  // Reserva "a medida": clave del grupo de línea (varios servicios que se muestran
+  // como UNA línea con precio sumado en recibo/contrato/correo). null = línea suelta.
+  lineGroup      String?         @map("line_group")
+  // Orden de la cita dentro de la reserva (posición en que el admin escribió los
+  // servicios). Preserva ese orden en recibo/contrato/correo, incluso cuando dos
+  // servicios del mismo grupo comparten hora de inicio. Default 0 = datos previos.
+  lineOrder      Int             @default(0) @map("line_order")
   // Identificador estable del grupo de reserva (todas las citas creadas juntas
   // comparten este UUID). Reemplaza el agrupado frágil por packageId+date+customerKey.
   bookingGroupId String?         @map("booking_group_id") @db.Uuid
@@ -440,11 +447,18 @@ model BookingPayment {
   verifiedAt    DateTime? @map("verified_at")
   notes         String?
 
+  // Recibo formal que "absorbe" este adelanto: cuando el admin emite un Receipt para
+  // la misma reserva, el adelanto se factura en él y deja de mostrarse como cobro
+  // aparte (evita ver 2 pagos de la misma cita). null = adelanto suelto.
+  invoicedByReceiptId String?  @map("invoiced_by_receipt_id") @db.Uuid
+  invoicedByReceipt   Receipt? @relation("ReceiptAbsorbedDeposits", fields: [invoicedByReceiptId], references: [id], onDelete: SetNull)
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
 
   @@index([bookingGroupId])
   @@index([status])
+  @@index([invoicedByReceiptId])
   @@map("booking_payments")
 }
 
@@ -482,10 +496,39 @@ model Receipt {
 
   items    ReceiptItem[]
   payments ReceiptPayment[]
+  // Contrato de servicio persistido (1:1 con el recibo).
+  contract Contract?
+  // Adelantos (booking_payments) absorbidos por este recibo.
+  absorbedDeposits BookingPayment[] @relation("ReceiptAbsorbedDeposits")
 
   @@index([status, createdAt])
   @@index([customerPhone])
   @@map("receipts")
+}
+
+// ─── CONTRATO DE SERVICIO ─────────────────────────────────
+// Registro persistido del contrato de prestación de servicios ligado a un recibo
+// (1:1). El número CON-… se deriva del recibo. Los datos propios (DNI, fecha/lugar
+// del servicio, saldo, cláusulas) se guardan para reimprimir/editar sin reescribir.
+model Contract {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  contractNumber String    @unique @map("contract_number") // CON-YYYYMMDD-###
+  receiptId      String    @unique @map("receipt_id") @db.Uuid
+  receipt        Receipt   @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+
+  clienteDni  String?   @map("cliente_dni")
+  serviceDate DateTime? @map("service_date") @db.Date
+  serviceTime String?   @map("service_time")
+  location    String?
+  dueDate     DateTime? @map("due_date") @db.Date
+  extraTerms  String?   @map("extra_terms")
+
+  createdBy  String?   @map("created_by") @db.Uuid
+  lastSentAt DateTime? @map("last_sent_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@map("contracts")
 }
 
 model ReceiptItem {

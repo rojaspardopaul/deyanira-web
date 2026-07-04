@@ -1,5 +1,5 @@
 /** Hour when the time-grid starts (inclusive) */
-export const HOUR_START = 7;
+export const HOUR_START = 6;
 
 /** Hour when the time-grid ends (exclusive) */
 export const HOUR_END = 21;

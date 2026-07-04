@@ -4,10 +4,11 @@ import { useState, useEffect, useRef, useMemo, type ReactNode } from 'react';
 import {
   X, Plus, Check, Clock, User, Scissors, Phone, Mail,
   AlertCircle, Search, UserCheck, Pencil, Receipt, ExternalLink, ShieldCheck,
-  ChevronDown, ChevronUp,
+  ChevronDown, ChevronUp, MapPin,
 } from 'lucide-react';
-import { adminApi } from '@/lib/api';
+import { adminApi, api } from '@/lib/api';
 import DateTimePicker from '@/components/ui/datetime';
+import AtHomeFields, { type AtHomeValue } from '@/components/admin/AtHomeFields';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { HL, New, Danger, Money } from '@/components/ui/highlight';
 import { STATUS } from '../status';
@@ -86,6 +87,12 @@ export function AptModal({
   const [endEdit, setEndEdit] = useState('');
   const [savingTime, setSavingTime] = useState(false);
   const [timeError, setTimeError] = useState('');
+  // Lugar / a domicilio sobre una cita existente
+  const [editingLocation, setEditingLocation] = useState(false);
+  const [locForm, setLocForm] = useState<AtHomeValue>({ atHome: false, address: '', district: 'Cieneguilla', clientPickup: false });
+  const [savingLoc, setSavingLoc] = useState(false);
+  const [locError, setLocError] = useState('');
+  const [pickupDistricts, setPickupDistricts] = useState<string[]>([]);
   // Pago/adelanto del grupo (comprobante a revisar antes de confirmar la cita)
   const [payment, setPayment] = useState<BookingPaymentInfo | null>(null);
   const [verifyingPayment, setVerifyingPayment] = useState(false);
@@ -146,6 +153,17 @@ export function AptModal({
       .catch(() => { if (!cancelled) setPayment(null); });
     return () => { cancelled = true; };
   }, [apt?.bookingGroupId]);
+
+  // Distritos donde el cliente puede recoger a la estilista (sin recargo) — para el editor de lugar.
+  useEffect(() => {
+    if (!isEdit) return;
+    api.settings.public()
+      .then((s) => {
+        const sett = s as Record<string, unknown>;
+        if (Array.isArray(sett.pickupDistricts)) setPickupDistricts(sett.pickupDistricts as string[]);
+      })
+      .catch(() => {});
+  }, [isEdit]);
 
   // ── Create helpers ───────────────────────────────────────────────────────
   function field(key: keyof typeof EMPTY_FORM, val: string) {
@@ -220,6 +238,39 @@ export function AptModal({
     } catch (e) {
       setTimeError(e instanceof Error ? e.message : 'Error al actualizar la duración');
     } finally { setSavingTime(false); }
+  }
+
+  function openLocationEditor() {
+    if (!apt) return;
+    setLocForm({
+      atHome: !!apt.atHome,
+      address: apt.atHomeAddress || '',
+      district: apt.atHomeDistrict || 'Cieneguilla',
+      clientPickup: !!apt.clientPickup,
+    });
+    setLocError('');
+    setEditingLocation(true);
+  }
+
+  async function handleSaveLocation() {
+    if (!apt) return;
+    if (locForm.atHome && !locForm.address.trim()) {
+      setLocError('Ingresa la dirección del servicio a domicilio'); return;
+    }
+    setSavingLoc(true); setLocError('');
+    try {
+      const updated = await adminApi().appointments.update(apt.id, {
+        atHome: locForm.atHome,
+        atHomeAddress: locForm.atHome ? locForm.address.trim() : null,
+        atHomeDistrict: locForm.atHome ? locForm.district : null,
+        clientPickup: locForm.atHome && locForm.clientPickup,
+      }) as Appointment;
+      onUpdated(updated);
+      toast('Lugar actualizado');
+      setEditingLocation(false);
+    } catch (e) {
+      setLocError(e instanceof Error ? e.message : 'No se pudo actualizar el lugar');
+    } finally { setSavingLoc(false); }
   }
 
   // Confirmar el pago (verifica el comprobante). markDepositPaid en el backend
@@ -458,9 +509,12 @@ export function AptModal({
   const cfg = STATUS[apt.status];
   const canAct = apt.status !== 'completed' && apt.status !== 'cancelled' && apt.status !== 'no_show';
   const canCancel = adminRole !== 'estilista';
+  // Adelanto "absorbido" por un recibo formal: se muestra facturado en él, no como
+  // cobro aparte (evita ver 2 pagos de la misma cita).
+  const invoiced = !!payment?.invoicedByReceiptId;
   // Hay un adelanto pendiente de verificar → NO se puede confirmar la cita hasta
-  // confirmar el pago (revisar el comprobante). 'paid'/'rejected' ya no bloquean.
-  const paymentPending = !!payment && payment.status !== 'paid' && payment.status !== 'rejected';
+  // confirmar el pago (revisar el comprobante). 'paid'/'rejected'/facturado ya no bloquean.
+  const paymentPending = !!payment && !invoiced && payment.status !== 'paid' && payment.status !== 'rejected';
   const money = (n: number | string) => `S/ ${Number(n || 0).toFixed(2)}`;
   const PAY_STATUS: Record<string, { label: string; cls: string }> = {
     pending:               { label: 'Adelanto pendiente',  cls: 'bg-amber-100 text-amber-700' },
@@ -695,8 +749,19 @@ export function AptModal({
             </div>
           )}
 
+          {/* Adelanto facturado en un recibo formal → una sola línea (no cobro aparte) */}
+          {payment && invoiced && (
+            <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 flex items-center gap-2">
+              <Receipt className="w-4 h-4 text-gray-400 shrink-0" />
+              <p className="text-xs text-gray-600">
+                Adelanto de <strong>{money(payment.paidPen)}</strong> facturado en el recibo{' '}
+                <strong>{payment.invoicedByReceipt?.receiptNumber || 'formal'}</strong>. Se gestiona desde <strong>Recibos</strong>.
+              </p>
+            </div>
+          )}
+
           {/* Adelanto / Comprobante de pago — visible para revisar antes de confirmar */}
-          {payment && (
+          {payment && !invoiced && (
             <div className={`rounded-xl border p-4 ${paymentPending ? 'border-amber-200 bg-amber-50/60' : 'border-emerald-200 bg-emerald-50/60'}`}>
               <div className="flex items-center justify-between mb-3">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
@@ -816,6 +881,66 @@ export function AptModal({
             >
               <Receipt className="w-3.5 h-3.5" /> Crear recibo
             </button>
+          </div>
+
+          {/* Lugar / Domicilio */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Lugar</p>
+              {canManageStaff && !editingLocation && (
+                <button
+                  onClick={openLocationEditor}
+                  className="text-[11px] font-semibold text-gold-600 hover:text-gold-700"
+                >
+                  {apt.atHome ? 'Editar' : 'Agregar domicilio'}
+                </button>
+              )}
+            </div>
+
+            {!editingLocation ? (
+              apt.atHome ? (
+                <div className="flex items-start gap-2 p-2 bg-blue-50 rounded-lg">
+                  <MapPin className="w-4 h-4 text-blue-500 shrink-0 mt-0.5" />
+                  <div className="text-sm text-blue-800 min-w-0">
+                    <p className="font-semibold break-words">{apt.atHomeAddress || 'A domicilio'}</p>
+                    <p className="text-xs text-blue-600">
+                      {apt.atHomeDistrict || '—'}
+                      {apt.clientPickup ? ' · Cliente recoge a la estilista' : ''}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 p-2 bg-gray-50 rounded-lg">
+                  <MapPin className="w-4 h-4 text-gray-400" />
+                  <span className="text-sm text-gray-600">En el salón</span>
+                </div>
+              )
+            ) : (
+              <div className="space-y-2">
+                <AtHomeFields value={locForm} onChange={setLocForm} pickupDistricts={pickupDistricts} />
+                {locError && (
+                  <p className="text-[11px] text-red-600 flex items-center gap-1">
+                    <AlertCircle className="w-3 h-3" />{locError}
+                  </p>
+                )}
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setEditingLocation(false)}
+                    disabled={savingLoc}
+                    className="flex-1 py-2 border border-gray-200 rounded-xl text-xs font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    onClick={handleSaveLocation}
+                    disabled={savingLoc}
+                    className="flex-1 py-2 bg-gold-400 hover:bg-gold-500 text-gray-900 rounded-xl text-xs font-bold disabled:opacity-50"
+                  >
+                    {savingLoc ? 'Guardando...' : 'Guardar lugar'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Stylist */}

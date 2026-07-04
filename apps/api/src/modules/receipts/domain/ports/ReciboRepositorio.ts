@@ -109,9 +109,64 @@ export interface CriterioBookings {
   readonly phone?: string | null;
 }
 
+/** Una cita del cronograma de la reserva (para recibo/contrato). */
+export interface CitaCronograma {
+  readonly serviceName: string;
+  readonly date: string;       // 'YYYY-MM-DD'
+  readonly startTime: string;  // 'HH:mm'
+  readonly endTime: string;
+  readonly atHome: boolean;
+  readonly address: string | null;
+  readonly district: string | null;
+  readonly isTrial: boolean;   // prueba anticipada (fecha anterior al día central)
+}
+
+/** Detalle de la reserva vinculada, leído de las citas (día central + prueba). */
+export interface DetalleReserva {
+  readonly bookingGroupId: string;
+  readonly isPackage: boolean;
+  readonly packageName: string | null;
+  readonly eventTypeName: string | null;
+  readonly centralDate: string | null;   // 'YYYY-MM-DD' día del evento
+  readonly centralTime: string | null;   // 'HH:mm' hora más temprana del día central
+  readonly atHome: boolean;
+  readonly locationLabel: string;         // dirección a domicilio o local del salón
+  readonly appointments: CitaCronograma[];
+  readonly trials: { serviceName: string; date: string; startTime: string }[];
+}
+
+/** Datos propios del contrato que se persisten (los ingresa el admin). */
+export interface DatosContratoPersistir {
+  readonly clienteDni?: string | null;
+  readonly serviceDate?: string | null; // 'YYYY-MM-DD'
+  readonly serviceTime?: string | null; // 'HH:mm'
+  readonly location?: string | null;
+  readonly dueDate?: string | null; // 'YYYY-MM-DD'
+  readonly extraTerms?: string | null;
+}
+
+/** Contrato ya persistido (1:1 con el recibo). */
+export interface ContratoPersistido extends DatosContratoPersistir {
+  readonly id: string;
+  readonly contractNumber: string;
+  readonly receiptId: string;
+  readonly lastSentAt: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
 export interface ReciboRepositorio {
   /** Crea el recibo + sus items. Genera el número de recibo. */
   crear(ctx: ContextoTenant, datos: CrearReciboDatos): Promise<ReciboPersistido>;
+
+  /** Guarda (upsert) el contrato del recibo con su número derivado. */
+  guardarContrato(ctx: ContextoTenant, receiptId: string, contractNumber: string, datos: DatosContratoPersistir): Promise<ContratoPersistido>;
+
+  /** Busca el contrato persistido de un recibo. null si no se ha guardado. */
+  buscarContrato(ctx: ContextoTenant, receiptId: string): Promise<ContratoPersistido | null>;
+
+  /** Marca lastSentAt = ahora (al enviar el contrato por correo). */
+  marcarContratoEnviado(ctx: ContextoTenant, receiptId: string): Promise<void>;
 
   /** Busca un recibo por id (con items y pagos). null si no existe. */
   buscar(ctx: ContextoTenant, id: string): Promise<ReciboPersistido | null>;
@@ -127,4 +182,7 @@ export interface ReciboRepositorio {
 
   /** Reservas (grupos de citas) de un cliente + su adelanto, para crear un recibo. */
   bookingsCliente(ctx: ContextoTenant, criterio: CriterioBookings): Promise<BookingResumen[]>;
+
+  /** Detalle de la reserva (citas con fechas reales) por bookingGroupId. null si no hay. */
+  detalleReserva(ctx: ContextoTenant, bookingGroupId: string): Promise<DetalleReserva | null>;
 }

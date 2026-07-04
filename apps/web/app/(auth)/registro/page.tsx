@@ -5,6 +5,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Eye, EyeOff, CheckCircle2 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import Turnstile from '@/components/ui/Turnstile';
+import { isDisposableEmail } from '@/lib/disposableEmail';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -33,6 +35,10 @@ function RegistroContent() {
   const [emailSent, setEmailSent] = useState(false);
   const [accepted, setAccepted]   = useState(false);
   const [marketing, setMarketing] = useState(false);
+  // Anti-bot: token para el captcha de Supabase Auth (Attack Protection → Turnstile).
+  // Los tokens son de un solo uso: tras un intento fallido se remonta el widget (nonce).
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [captchaNonce, setCaptchaNonce] = useState(0);
 
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -59,20 +65,33 @@ function RegistroContent() {
     if (form.password !== form.confirm) { setError('Las contraseñas no coinciden'); return; }
     if (form.password.length < 6) { setError('La contraseña debe tener al menos 6 caracteres'); return; }
     if (!accepted) { setError('Debes aceptar los Términos y Condiciones y la Política de Privacidad.'); return; }
+    // Correos temporales/desechables: no permiten contactar al cliente (lista gemela
+    // del backend, que los rechaza en pedidos y reservas).
+    if (isDisposableEmail(form.email)) {
+      setError('No aceptamos correos temporales. Usa tu correo personal para poder enviarte tus confirmaciones.');
+      return;
+    }
     setLoading(true);
     setError('');
     const supabase = createClient();
     const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
       email: form.email,
       password: form.password,
-      options: { data: { name: form.name, acceptsMarketing: marketing, termsAcceptedAt: new Date().toISOString() } },
+      options: {
+        data: { name: form.name, acceptsMarketing: marketing, termsAcceptedAt: new Date().toISOString() },
+        ...(captchaToken ? { captchaToken } : {}),
+      },
     });
     if (signUpError) {
       setError(
         signUpError.message.includes('already registered')
           ? 'Este email ya está registrado. ¿Quieres iniciar sesión?'
-          : 'Error al crear la cuenta. Intenta de nuevo.'
+          : signUpError.message.toLowerCase().includes('captcha')
+            ? 'No pudimos verificar que eres humano. Recarga la página e intenta de nuevo.'
+            : 'Error al crear la cuenta. Intenta de nuevo.'
       );
+      setCaptchaToken('');
+      setCaptchaNonce(n => n + 1); // el token es de un solo uso: remontar el widget
       setLoading(false);
       return;
     }
@@ -214,6 +233,8 @@ function RegistroContent() {
                 )}
               </div>
             )}
+
+            <Turnstile key={captchaNonce} onToken={setCaptchaToken} className="flex justify-center" />
 
             <button type="submit" disabled={loading || !accepted}
               className="w-full py-3 bg-primary-600 hover:bg-primary-500 text-white font-bold rounded-full text-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed"

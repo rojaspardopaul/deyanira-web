@@ -31,7 +31,7 @@ function texto(v: unknown): string | undefined {
 /** Router de gestión admin de citas. Pensado para montarse con `router.use(...)`
  *  dentro del router admin (sin prefijo: define rutas `/appointments...`). */
 export function crearRouterAdminCitas(): express.Router {
-  const { listarCitasAdmin, crearCitaAdmin, confirmarGrupoCitas, rechazarGrupoCitas, actualizarCita, crearPaqueteAdmin } = crearModuloCitas();
+  const { listarCitasAdmin, crearCitaAdmin, confirmarGrupoCitas, rechazarGrupoCitas, actualizarCita, crearPaqueteAdmin, crearReservaAMedida } = crearModuloCitas();
   const router = express.Router();
 
   // GET /api/admin/appointments — listado con filtros + scoping por estilista
@@ -107,6 +107,18 @@ export function crearRouterAdminCitas(): express.Router {
     }
   }) as RequestHandler);
 
+  // POST /api/admin/appointments/custom — reserva "a medida" (servicios agrupados
+  // con precio editable, sin paquete) + adelanto opcional
+  router.post('/appointments/custom', (async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const r = req as AdminReq;
+      const resultado = await crearReservaAMedida.ejecutar(r.tenant, { ...r.body, adminId: r.admin.id ?? null });
+      res.status(201).json(resultado);
+    } catch (err) {
+      next(traducirError(err));
+    }
+  }) as RequestHandler);
+
   // PATCH /api/admin/appointments/:id — estado / reprogramar / reasignar / notas
   router.patch('/appointments/:id', (async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -123,6 +135,10 @@ export function crearRouterAdminCitas(): express.Router {
         date: r.body?.date,
         startTime: r.body?.startTime,
         endTime: r.body?.endTime,
+        atHome: r.body?.atHome,
+        atHomeAddress: r.body?.atHomeAddress,
+        atHomeDistrict: r.body?.atHomeDistrict,
+        clientPickup: r.body?.clientPickup,
       });
       res.json(actualizada);
     } catch (err) {

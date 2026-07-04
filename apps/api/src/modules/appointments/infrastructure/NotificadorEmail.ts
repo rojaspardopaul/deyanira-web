@@ -48,8 +48,20 @@ export class NotificadorEmail implements Notificador {
     );
   }
 
-  nuevaReservaAlSalon(cita: CitaPersistida): void {
-    fireAndForget(email.sendNewBookingToSalon({ appointment: cita }));
+  nuevaReservaAlSalon(
+    cita: CitaPersistida,
+    grupo?: CitaPersistida[],
+    paquete?: InfoPaquete | null,
+    atHomeExtraPen?: number | null,
+  ): void {
+    fireAndForget(
+      email.sendNewBookingToSalon({
+        appointment: cita,
+        appointments: grupo,
+        packageInfo: paquete ?? null,
+        atHomeExtraPen: atHomeExtraPen ?? null,
+      }),
+    );
   }
 
   citaCancelada(cita: CitaPersistida, contacto: Contacto, motivo: string): void {

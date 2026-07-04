@@ -12,6 +12,12 @@ const { optionalCustomer, isCustomer } = require('../../../middleware/auth') as 
   optionalCustomer: RequestHandler;
   isCustomer: RequestHandler;
 };
+const { honeypot } = require('../../../middleware/abuseGuard') as { honeypot: (field: string) => RequestHandler };
+const { turnstile } = require('../../../middleware/turnstile') as { turnstile: () => RequestHandler };
+const { blockDisposableEmail, rejectBlockedCustomer } = require('../../../lib/antifraud') as {
+  blockDisposableEmail: (getEmail: (body: Record<string, unknown>) => unknown) => RequestHandler;
+  rejectBlockedCustomer: () => RequestHandler;
+};
 const { validate, UUID_RE } = require('../../../lib/validate') as {
   validate: (schemas: unknown) => RequestHandler;
   UUID_RE: RegExp;
@@ -23,7 +29,17 @@ export function crearRouterPedidos(): express.Router {
   const router = express.Router();
 
   // POST /api/orders — crear pedido (MIGRADO)
-  router.post('/', optionalCustomer, validate({ body: CrearPedidoSchema }), async (req: Request, res: Response, next: NextFunction) => {
+  // Antifraude: cliente bloqueado → 403; honeypot + captcha anti-bot; correos
+  // temporales rechazados (caso "pedro noa" con temp-mail, 2026-07-03).
+  router.post(
+    '/',
+    optionalCustomer,
+    rejectBlockedCustomer(),
+    honeypot('website'),
+    turnstile(),
+    blockDisposableEmail((b) => b.shipEmail),
+    validate({ body: CrearPedidoSchema }),
+    async (req: Request, res: Response, next: NextFunction) => {
     try {
       const r = req as Request & { user?: { id: string }; tenant: { tenantId: string } };
       const usuario = r.user ? { id: r.user.id } : null;

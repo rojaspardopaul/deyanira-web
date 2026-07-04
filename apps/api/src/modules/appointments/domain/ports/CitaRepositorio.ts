@@ -28,6 +28,9 @@ export interface LineaReserva {
   readonly startTime: string;
   readonly endTime: string;
   readonly totalPen: number;
+  /** Reserva a medida: clave del grupo de línea (varios servicios = una línea con
+   *  precio sumado en recibo/contrato/correo). undefined/null = línea suelta. */
+  readonly lineGroup?: string | null;
 }
 
 export interface DatosReservaLote {
@@ -89,6 +92,8 @@ export interface DatosCitaAdmin {
   readonly guestName: string;
   readonly guestPhone: string | null;
   readonly guestEmail: string | null;
+  /** Cliente vinculado (existente o walk-in recién creado). null = solo invitado. */
+  readonly customerId?: string | null;
 }
 
 /** Cambios de una edición admin (PATCH). Una clave presente = se actualiza ese
@@ -101,6 +106,13 @@ export interface CambiosCitaAdmin {
   readonly endTime?: string;
   readonly staff?: { readonly staffId: string | null };
   readonly notas?: { readonly valor: string | null };
+  // Lugar / servicio a domicilio (informativo: no recalcula recargo).
+  readonly ubicacion?: {
+    readonly aDomicilio: boolean;
+    readonly direccion: string | null;
+    readonly distrito: string | null;
+    readonly recogeCliente: boolean;
+  };
 }
 
 /** Detalle del conflicto encontrado (para el mensaje "La estilista ya tiene..."). */
@@ -120,12 +132,16 @@ export interface DepositoAdminInput {
   readonly method: string;
   readonly proofImageUrl: string | null;
   readonly verifiedBy: string | null;
+  /** Fecha real del pago (puede diferir de hoy). Se guarda como `verifiedAt`, que es
+   *  la fecha que el recibo y el contrato muestran como "pago"/adelanto. null = hoy. */
+  readonly paidAt: Date | null;
 }
 
-/** Datos del alta admin de un paquete (N citas confirmadas + adelanto opcional). */
+/** Datos del alta admin de un paquete (N citas confirmadas + adelanto opcional).
+ *  `packageId` puede ser null: reserva "a medida" (servicios agrupados sin paquete). */
 export interface DatosPaqueteAdmin {
   readonly lineas: LineaReserva[];
-  readonly packageId: string;
+  readonly packageId: string | null;
   readonly bookingGroupId: string;
   readonly notas: string | null;
   readonly solicitante: {
@@ -134,6 +150,8 @@ export interface DatosPaqueteAdmin {
     guestPhone: string | null;
     guestEmail: string | null;
   };
+  // Lugar / servicio a domicilio (aplica a todas las citas del paquete; informativo).
+  readonly domicilio?: { aDomicilio: boolean; direccion: string | null; distrito: string | null; recogeCliente?: boolean };
   readonly deposito: DepositoAdminInput | null;
 }
 
@@ -163,6 +181,13 @@ export interface CitaRepositorio {
 
   /** Upsert del Customer (garantiza que exista antes de crear la cita). */
   asegurarCliente(ctx: ContextoTenant, datos: DatosCliente): Promise<void>;
+
+  /** Busca un Customer por teléfono/email; si no existe lo crea como walk-in
+   *  (UUID propio, sin cuenta Supabase). Devuelve el customerId. */
+  asegurarClienteWalkIn(
+    ctx: ContextoTenant,
+    datos: { nombre: string; telefono: string | null; email: string | null },
+  ): Promise<string>;
 
   /** Persiste la cita y devuelve la fila con service+staff incluidos. */
   guardar(ctx: ContextoTenant, cita: Cita): Promise<CitaPersistida>;
@@ -219,11 +244,12 @@ export interface CitaRepositorio {
     params: { packageId: string; fecha: string; customerKey: string },
   ): Promise<CitaPersistida[]>;
 
-  /** Citas pendientes/confirmadas de un bookingGroup en una fecha (el addon de
-   *  otra fecha queda fuera), con service+staff+package(+items), por startTime. */
+  /** Citas pendientes/confirmadas de un bookingGroup, con service+staff+package
+   *  (+items), por fecha/startTime. Con `fecha` filtra a ese día (calendario);
+   *  sin `fecha` devuelve TODO el grupo (incluye adicionales en otras fechas). */
   buscarGrupoPorBookingGroup(
     ctx: ContextoTenant,
-    params: { bookingGroupId: string; fecha: string },
+    params: { bookingGroupId: string; fecha?: string | null },
   ): Promise<CitaPersistida[]>;
 
   /** Confirma (pending→confirmed) las citas indicadas. */

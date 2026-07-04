@@ -16,7 +16,9 @@ export type Appointment = {
   guestEmail?: string;
   notes?: string;
   atHome?: boolean;
-  atHomeDistrict?: string;
+  atHomeAddress?: string | null;
+  atHomeDistrict?: string | null;
+  clientPickup?: boolean;
   onDutyStaff?: boolean;
   bookingGroupId?: string | null;
   packageId?: string | null;
@@ -52,6 +54,10 @@ export type BookingPaymentInfo = {
   balancePen: number | string;
   receiptNumber?: string | null;
   customerName?: string | null;
+  // Si el adelanto fue "absorbido" por un recibo formal: se muestra facturado en él
+  // (deja de verse como cobro aparte). null = adelanto suelto.
+  invoicedByReceiptId?: string | null;
+  invoicedByReceipt?: { id: string; receiptNumber: string | null } | null;
 };
 
 export type StaffMember = { id: string; name: string };

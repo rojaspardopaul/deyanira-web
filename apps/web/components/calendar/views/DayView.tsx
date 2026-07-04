@@ -42,6 +42,13 @@ export function DayView({
   const filtered    = appointments.filter(a => aptDateStr(a) === date && !hiddenStatuses.includes(a.status));
   const layout      = computeOverlapLayout(filtered);
 
+  // Reservas agrupadas sin paquete (a medida / multi-servicio) → badge de grupo.
+  const groupCounts = new Map<string, number>();
+  for (const a of appointments) {
+    if (a.bookingGroupId && !a.package?.eventType) groupCounts.set(a.bookingGroupId, (groupCounts.get(a.bookingGroupId) || 0) + 1);
+  }
+  const isGrouped = (a: Appointment) => !!a.bookingGroupId && !a.package?.eventType && (groupCounts.get(a.bookingGroupId) || 0) > 1;
+
   const isToday = date === today;
   const isPast  = isPastDate(date);
 
@@ -171,6 +178,7 @@ export function DayView({
                 resizable={enableResize}
                 onResizeStart={onResizeStart}
                 hasPendingPayment={!!apt.bookingGroupId && !!pendingPaymentGroups?.has(apt.bookingGroupId)}
+                grouped={isGrouped(apt)}
               />
             );
           })}

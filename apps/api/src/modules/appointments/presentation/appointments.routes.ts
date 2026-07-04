@@ -23,6 +23,10 @@ const { optionalCustomer, isCustomer } = require('../../../middleware/auth') as 
 };
 const { honeypot } = require('../../../middleware/abuseGuard') as { honeypot: (field: string) => RequestHandler };
 const { turnstile } = require('../../../middleware/turnstile') as { turnstile: () => RequestHandler };
+const { blockDisposableEmail, rejectBlockedCustomer } = require('../../../lib/antifraud') as {
+  blockDisposableEmail: (getEmail: (body: Record<string, unknown>) => unknown) => RequestHandler;
+  rejectBlockedCustomer: () => RequestHandler;
+};
 const { validate, UUID_RE } = require('../../../lib/validate') as {
   validate: (schemas: unknown) => RequestHandler;
   UUID_RE: RegExp;
@@ -83,8 +87,10 @@ export function crearRouterCitas(): express.Router {
   router.post(
     '/',
     optionalCustomer,
+    rejectBlockedCustomer(),
     honeypot('website'),
     turnstile(),
+    blockDisposableEmail((b) => b.guestEmail),
     validate({ body: CrearCitaSchema }),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
@@ -123,8 +129,10 @@ export function crearRouterCitas(): express.Router {
   router.post(
     '/batch',
     optionalCustomer,
+    rejectBlockedCustomer(),
     honeypot('website'),
     turnstile(),
+    blockDisposableEmail((b) => b.guestEmail),
     validate({ body: CrearReservaSchema }),
     async (req: Request, res: Response, next: NextFunction) => {
       try {

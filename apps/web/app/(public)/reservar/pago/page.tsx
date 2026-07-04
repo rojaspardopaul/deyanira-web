@@ -10,7 +10,6 @@ import {
   CreditCard, Upload, CheckCircle2, Clock, ShieldCheck, Copy, Loader2, CalendarCheck, AlertCircle,
 } from 'lucide-react';
 
-const TEST_CUSTOMER_EMAIL = (process.env.NEXT_PUBLIC_TEST_CUSTOMER_EMAIL || 'test.customer@deyanira.pe').toLowerCase();
 const money = (n: number) => `S/ ${Number(n || 0).toFixed(2)}`;
 
 type Payment = Awaited<ReturnType<typeof api.bookingPayments.get>>;
@@ -51,8 +50,8 @@ function PagoInner() {
       }
       if (d.status === 'paid') setDone('paid');
       else if (d.status === 'awaiting_verification') setDone('awaiting');
-      // Sin tarjeta configurada o usuario no autorizado → forzar transferencia
-      if (!d.culqiPublicKey || userEmail.toLowerCase() !== TEST_CUSTOMER_EMAIL) setTab('transfer');
+      // Sin tarjeta configurada o sin sesión iniciada → forzar transferencia
+      if (!d.culqiPublicKey || !userEmail) setTab('transfer');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo cargar la reserva');
     } finally { setLoading(false); }
@@ -115,8 +114,8 @@ function PagoInner() {
 
   const d = data!;
   const salon = (d.salon || {}) as Record<string, string>;
-  const normalizedEnteredEmail = email.trim().toLowerCase();
-  const canUseCard = Boolean(d.culqiPublicKey) && (currentUserEmail.toLowerCase() === TEST_CUSTOMER_EMAIL || normalizedEnteredEmail === TEST_CUSTOMER_EMAIL);
+  // Pago con tarjeta habilitado para cualquier cliente con sesión iniciada.
+  const canUseCard = Boolean(d.culqiPublicKey) && currentUserEmail.trim() !== '';
 
   // Pantallas de estado final
   if (done === 'paid' || d.status === 'paid') {

@@ -3,7 +3,7 @@
 
 import express, { type Request, type Response, type NextFunction, type RequestHandler } from 'express';
 import { crearModuloRecibos } from '../index';
-import { CrearReciboSchema, AgregarPagoSchema } from './receipts.schemas';
+import { CrearReciboSchema, AgregarPagoSchema, ContratoDatosSchema } from './receipts.schemas';
 import { traducirError } from '../../../shared/http/traducirError';
 
 /* eslint-disable @typescript-eslint/no-var-requires */
@@ -19,7 +19,7 @@ interface AdminReq extends Request {
 }
 
 export function crearRouterAdminRecibos(): express.Router {
-  const { crearRecibo, listarRecibos, obtenerRecibo, agregarPago, anularRecibo, generarPDF, enviarPorCorreo, listarBookingsCliente } =
+  const { crearRecibo, listarRecibos, obtenerRecibo, agregarPago, anularRecibo, generarPDF, enviarPorCorreo, generarPDFContrato, enviarContratoPorCorreo, guardarContrato, obtenerContrato, listarBookingsCliente, obtenerDetalleReserva } =
     crearModuloRecibos();
   const router = express.Router();
 
@@ -53,6 +53,18 @@ export function crearRouterAdminRecibos(): express.Router {
       const r = req as AdminReq;
       const recibo = await crearRecibo.ejecutar(r.tenant, { ...r.body, createdBy: r.admin?.id ?? null });
       res.status(201).json(recibo);
+    } catch (err) {
+      next(traducirError(err));
+    }
+  }) as RequestHandler);
+
+  // GET /api/admin/receipts/:id/booking-detail — detalle de la reserva vinculada
+  // (citas con fechas reales: día central + prueba) para autocompletar el contrato.
+  router.get('/receipts/:id/booking-detail', (async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const r = req as AdminReq;
+      if (!UUID_RE.test(r.params.id)) return next(BadRequest('id inválido'));
+      res.json(await obtenerDetalleReserva.ejecutar(r.tenant, r.params.id));
     } catch (err) {
       next(traducirError(err));
     }
@@ -119,6 +131,54 @@ export function crearRouterAdminRecibos(): express.Router {
       const r = req as AdminReq;
       if (!UUID_RE.test(r.params.id)) return next(BadRequest('id inválido'));
       res.json(await enviarPorCorreo.ejecutar(r.tenant, r.params.id));
+    } catch (err) {
+      next(traducirError(err));
+    }
+  }) as RequestHandler);
+
+  // GET /api/admin/receipts/:id/contract — contrato persistido (para prellenar). null si no hay.
+  router.get('/receipts/:id/contract', (async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const r = req as AdminReq;
+      if (!UUID_RE.test(r.params.id)) return next(BadRequest('id inválido'));
+      res.json(await obtenerContrato.ejecutar(r.tenant, r.params.id));
+    } catch (err) {
+      next(traducirError(err));
+    }
+  }) as RequestHandler);
+
+  // POST /api/admin/receipts/:id/contract — guardar (upsert) los datos del contrato.
+  router.post('/receipts/:id/contract', validate({ body: ContratoDatosSchema }), (async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const r = req as AdminReq;
+      if (!UUID_RE.test(r.params.id)) return next(BadRequest('id inválido'));
+      res.json(await guardarContrato.ejecutar(r.tenant, r.params.id, r.body));
+    } catch (err) {
+      next(traducirError(err));
+    }
+  }) as RequestHandler);
+
+  // POST /api/admin/receipts/:id/contract/pdf — PDF del CONTRATO. Los datos del
+  // contrato viajan en el body y también se persisten (upsert) al generar.
+  router.post('/receipts/:id/contract/pdf', validate({ body: ContratoDatosSchema }), (async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const r = req as AdminReq;
+      if (!UUID_RE.test(r.params.id)) return next(BadRequest('id inválido'));
+      const { recibo, pdf } = await generarPDFContrato.ejecutar(r.tenant, r.params.id, r.body);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `inline; filename="Contrato-${recibo.receiptNumber}.pdf"`);
+      res.send(pdf);
+    } catch (err) {
+      next(traducirError(err));
+    }
+  }) as RequestHandler);
+
+  // POST /api/admin/receipts/:id/contract/send-email — enviar el contrato con PDF adjunto
+  router.post('/receipts/:id/contract/send-email', validate({ body: ContratoDatosSchema }), (async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const r = req as AdminReq;
+      if (!UUID_RE.test(r.params.id)) return next(BadRequest('id inválido'));
+      res.json(await enviarContratoPorCorreo.ejecutar(r.tenant, r.params.id, r.body));
     } catch (err) {
       next(traducirError(err));
     }

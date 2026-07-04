@@ -115,8 +115,13 @@ export function StepBar({ step, onGoTo }: { step: Step; onGoTo: (n: Step) => voi
 }
 
 // ── Package banner (shown when wizard is opened from a package CTA) ──
-export function PackageBanner({ pkg, onClear }: { pkg: PackageBookable; onClear: () => void }) {
+// `extraPen` (adicional activado, ej. prueba de maquillaje) muestra el desglose
+// "paquete + adicional" y el TOTAL grande, para que se vea lo que se va a pagar.
+export function PackageBanner({ pkg, onClear, extraPen = 0 }: {
+  pkg: PackageBookable; onClear: () => void; extraPen?: number;
+}) {
   const accent = pkg.eventType?.accentColor || '#E8C040';
+  const total = Number(pkg.pricePen) + Number(extraPen || 0);
   return (
     <div className="mx-5 mt-4 rounded-2xl p-4 flex items-center gap-3"
       style={{ background: 'rgba(255,255,255,0.06)', border: `1.5px solid ${accent}66` }}>
@@ -134,9 +139,20 @@ export function PackageBanner({ pkg, onClear }: { pkg: PackageBookable; onClear:
         </p>
       </div>
       <div className="text-right shrink-0">
-        <p className="font-display font-bold text-lg" style={{ color: accent }}>
-          S/{pkg.pricePen}
-        </p>
+        {extraPen > 0 ? (
+          <>
+            <p className="text-[11px] whitespace-nowrap" style={{ color: 'rgba(255,255,255,0.55)' }}>
+              S/{Number(pkg.pricePen)} + <span style={{ color: '#FF4FA2' }}>S/{Number(extraPen)} adicional</span>
+            </p>
+            <p className="font-display font-bold text-xl leading-tight" style={{ color: accent }}>
+              S/{total}
+            </p>
+          </>
+        ) : (
+          <p className="font-display font-bold text-lg" style={{ color: accent }}>
+            S/{pkg.pricePen}
+          </p>
+        )}
         <button onClick={onClear} className="text-[10px] underline hover:no-underline" style={{ color: 'rgba(255,255,255,0.5)' }}>
           quitar
         </button>
@@ -189,12 +205,18 @@ export function PackageCard({
           </div>
         </div>
         <div className="text-right shrink-0">
-          <p className="text-[10px] uppercase tracking-wider font-semibold" style={{ color: 'rgba(255,255,255,0.45)' }}>
-            Precio fijo
-          </p>
-          <p className="font-display font-bold text-2xl" style={{ color: accent }}>
-            S/{pkg.pricePen}
-          </p>
+          {/* Con el adicional activo el desglose de abajo ya muestra el precio del
+              paquete — no repetirlo aquí (evita información redundante). */}
+          {!(trialEnabled && pkg.trialAddon) && (
+            <>
+              <p className="text-[10px] uppercase tracking-wider font-semibold" style={{ color: 'rgba(255,255,255,0.45)' }}>
+                Precio fijo
+              </p>
+              <p className="font-display font-bold text-2xl" style={{ color: accent }}>
+                S/{pkg.pricePen}
+              </p>
+            </>
+          )}
           <button onClick={onClear}
             className="inline-flex items-center gap-1 text-[11px] font-semibold mt-1 transition-opacity hover:opacity-70"
             style={{ color: '#f87171' }}>
@@ -232,15 +254,8 @@ export function PackageCard({
               </li>
             );
           })}
-          {trialEnabled && pkg.trialAddon && (
-            <li className="flex items-center gap-2 text-sm pt-1.5 mt-1" style={{ color: '#FF4FA2', borderTop: '1px dashed rgba(255,255,255,0.15)' }}>
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {pkg.trialAddon.name}
-                <span className="ml-1 text-xs font-semibold opacity-80">+S/{pkg.trialAddon.extraPricePen}</span>
-              </span>
-            </li>
-          )}
+          {/* El adicional NO se repite aquí: el toggle de abajo ya muestra nombre y
+              precio, y el desglose final la suma. */}
         </ul>
       </div>
 
@@ -293,6 +308,30 @@ export function PackageCard({
                 )}
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Desglose de precios: paquete + adicional = total (el cliente ve QUÉ va a pagar) */}
+      {trialEnabled && pkg.trialAddon && (
+        <div className="px-4 pb-4">
+          <div className="rounded-2xl p-4 space-y-2"
+            style={{ background: 'rgba(255,255,255,0.05)', border: `1px solid ${accent}44` }}>
+            <div className="flex items-baseline justify-between gap-3 text-sm">
+              <span className="truncate" style={{ color: 'rgba(255,255,255,0.65)' }}>{pkg.name}</span>
+              <span className="font-semibold text-white shrink-0">S/ {Number(pkg.pricePen).toFixed(2)}</span>
+            </div>
+            <div className="flex items-baseline justify-between gap-3 text-sm">
+              <span className="truncate" style={{ color: '#FF4FA2' }}>{pkg.trialAddon.name}</span>
+              <span className="font-semibold shrink-0" style={{ color: '#FF4FA2' }}>+ S/ {Number(pkg.trialAddon.extraPricePen).toFixed(2)}</span>
+            </div>
+            <div className="h-px" style={{ background: 'rgba(255,255,255,0.12)' }} />
+            <div className="flex items-center justify-between gap-3">
+              <span className="font-bold text-white text-base">Total a pagar</span>
+              <span className="font-display font-bold text-2xl" style={{ color: accent }}>
+                S/ {(Number(pkg.pricePen) + Number(pkg.trialAddon.extraPricePen)).toFixed(2)}
+              </span>
+            </div>
           </div>
         </div>
       )}
@@ -352,8 +391,9 @@ export function ServicesSummaryBar({ services, onNext, packageInfo, trialEnabled
               <p className="text-xs font-semibold truncate" style={{ color: '#FF4FA2' }}>
                 {packageInfo.name}{extras.length > 0 ? ` + ${extras.length} extra${extras.length > 1 ? 's' : ''}` : ''}
               </p>
+              {/* Solo el total: el desglose paquete + adicional ya se ve en el card. */}
               <p className="text-xs mt-0.5" style={{ color: 'rgba(255,255,255,0.45)' }}>
-                {totalMin} min · <span className="font-bold text-white whitespace-nowrap">S/ {price.toFixed(2)}</span>
+                {totalMin} min · <span className="font-bold text-base whitespace-nowrap" style={{ color: '#D4AF37' }}>S/ {price.toFixed(2)}</span>
               </p>
             </>
           ) : (
@@ -978,8 +1018,14 @@ export function StaffAssignmentStep({
 
   const getAsgn     = (sid: string) => assignments.find(a => a.service.id === sid);
   const allAssigned = selectedServices.every(s => !!getAsgn(s.id));
+  // Servicios incluidos en el paquete (se cobran por paquete, no por servicio) y
+  // adicional (trial): su sobrecargo se suma aparte al total.
+  const pkgIds      = new Set(packageInfo?.bookableServices.map(b => b.serviceId) || []);
+  const trialSvcId  = packageInfo?.trialAddon?.serviceId;
+  const trialExtra  = trialSvcId && selectedServices.some(s => s.id === trialSvcId)
+    ? Number(packageInfo!.trialAddon!.extraPricePen) : 0;
   // Usa effectivePricing para incluir el impacto de los modificadores
-  const totalAmt    = totalWithPackage(selectedServices, packageInfo, modifierSelections);
+  const totalAmt    = totalWithPackage(selectedServices, packageInfo, modifierSelections) + trialExtra;
   const totalMin    = selectedServices.reduce(
     (a, s) => a + effectivePricing(s, modifierSelections?.[s.id]).duration,
     0,
@@ -995,15 +1041,16 @@ export function StaffAssignmentStep({
         <ChevronLeft className="w-4 h-4" /> Cambiar servicios
       </button>
 
-      <div className="rounded-xl px-4 py-3 mb-6 flex items-center justify-between"
+      <div className="rounded-xl px-4 py-3 mb-6 flex items-center justify-between gap-3"
         style={{ background: 'rgba(255,79,162,0.08)', border: '1px solid rgba(255,79,162,0.2)' }}>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <ShoppingBag className="w-4 h-4 shrink-0" style={{ color: '#FF4FA2' }} />
           <span className="text-xs font-medium text-white">
             {selectedServices.length} servicio{selectedServices.length > 1 ? 's' : ''} · {totalMin} min
           </span>
         </div>
-        <span className="text-sm font-bold" style={{ color: '#D4AF37' }}>S/ {totalAmt.toFixed(2)}</span>
+        {/* Solo el total: el banner del paquete (arriba) ya muestra el desglose. */}
+        <span className="text-base font-bold shrink-0" style={{ color: '#D4AF37' }}>S/ {totalAmt.toFixed(2)}</span>
       </div>
 
       <h3 className="font-display font-bold italic text-2xl text-white mb-1">Elige tu estilista</h3>
@@ -1037,9 +1084,22 @@ export function StaffAssignmentStep({
                 <div className="flex items-center gap-2 shrink-0">
                   <Clock className="w-3 h-3" style={{ color: 'rgba(255,255,255,0.35)' }} />
                   <span className="text-xs" style={{ color: 'rgba(255,255,255,0.4)' }}>{eff.duration} min</span>
-                  <span className="text-xs font-bold" style={{ color: hasModImpact ? '#FF4FA2' : 'rgba(255,255,255,0.6)' }}>
-                    · S/ {eff.pricePen.toFixed(2)}
-                  </span>
+                  {/* Se cobra por paquete, no por servicio: los incluidos no muestran precio
+                      individual; el adicional (trial) muestra su sobrecargo real. */}
+                  {pkgIds.has(sid) ? (
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+                      style={{ background: 'rgba(212,175,55,0.15)', color: '#D4AF37', border: '1px solid rgba(212,175,55,0.3)' }}>
+                      Incluido en el paquete
+                    </span>
+                  ) : sid === trialSvcId ? (
+                    <span className="text-xs font-bold" style={{ color: '#FF4FA2' }}>
+                      · +S/ {Number(packageInfo?.trialAddon?.extraPricePen || 0).toFixed(2)}
+                    </span>
+                  ) : (
+                    <span className="text-xs font-bold" style={{ color: hasModImpact ? '#FF4FA2' : 'rgba(255,255,255,0.6)' }}>
+                      · S/ {eff.pricePen.toFixed(2)}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -1126,8 +1186,8 @@ export function SlotStep({
   const [advanceSlots, setAdvanceSlots]     = useState<Record<number, Slot[]>>({});
   const [advanceLoading, setAdvanceLoading] = useState<Record<number, boolean>>({});
   const today    = new Date().toISOString().split('T')[0];
-  const totalAmt = totalWithPackage(assignments.map(a => a.service), packageInfo, modifierSelections) +
-                   (trialEnabled && packageInfo?.trialAddon ? packageInfo.trialAddon.extraPricePen : 0);
+  const trialExtraSlot = trialEnabled && packageInfo?.trialAddon ? Number(packageInfo.trialAddon.extraPricePen) : 0;
+  const totalAmt = totalWithPackage(assignments.map(a => a.service), packageInfo, modifierSelections) + trialExtraSlot;
   const totalMin = assignments.reduce(
     (acc, a) => acc + effectivePricing(a.service, modifierSelections?.[a.service.id]).duration,
     0,
@@ -1263,15 +1323,16 @@ export function SlotStep({
         </div>
       )}
 
-      <div className="rounded-xl px-4 py-3 mb-6 flex items-center justify-between"
+      <div className="rounded-xl px-4 py-3 mb-6 flex items-center justify-between gap-3"
         style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.09)' }}>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <ShoppingBag className="w-4 h-4 shrink-0" style={{ color: '#FF4FA2' }} />
           <span className="text-xs font-medium text-white">
             {assignments.length} servicio{assignments.length > 1 ? 's' : ''} · {totalMin} min
           </span>
         </div>
-        <span className="text-sm font-bold" style={{ color: '#D4AF37' }}>S/ {totalAmt.toFixed(2)}</span>
+        {/* Solo el total: el banner del paquete (arriba) ya muestra el desglose. */}
+        <span className="text-base font-bold shrink-0" style={{ color: '#D4AF37' }}>S/ {totalAmt.toFixed(2)}</span>
       </div>
 
       <h3 className="font-display font-bold italic text-2xl text-white mb-1">Elige fecha y hora</h3>
@@ -1483,7 +1544,8 @@ export function ConfirmStep({
     // "ghost"/caja gris al expandir el bloque de domicilio en navegadores móviles
     // (MIUI/Xiaomi) que no repintan bien tras un reflow.
     <div style={{ transform: 'translateZ(0)' }}>
-      {/* Header row: title + timer */}
+      {/* Header row. El cronómetro NO se muestra (estresa al usuario): el timer
+          sigue corriendo en el wizard y al expirar regresa al paso de horario. */}
       <div className="flex items-center justify-between mb-5">
         <button onClick={onBack}
           className="flex items-center gap-1.5 text-xs font-medium transition-colors"
@@ -1492,7 +1554,6 @@ export function ConfirmStep({
           onMouseLeave={e => { (e.currentTarget as HTMLElement).style.color = 'rgba(255,255,255,0.4)'; }}>
           <ChevronLeft className="w-4 h-4" /> Cambiar horario
         </button>
-        {timerLeft !== null && timerLeft > 0 && <TimerBadge seconds={timerLeft} />}
       </div>
 
       <h3 className="font-display font-bold italic text-2xl text-white mb-6">Confirma tu reserva</h3>

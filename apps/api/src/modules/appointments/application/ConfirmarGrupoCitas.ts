@@ -25,7 +25,9 @@ export class ConfirmarGrupoCitas {
   ) {}
 
   async ejecutar(ctx: ContextoTenant, c: ConfirmarGrupoComando): Promise<{ ok: true; count: number }> {
-    if (!c.date || !DATE_RE.test(c.date)) {
+    // Con bookingGroupId la fecha es opcional: sin fecha se confirma TODO el grupo
+    // (incluye adicionales en otras fechas, p. ej. prueba de maquillaje anticipada).
+    if (c.date && !DATE_RE.test(c.date)) {
       throw new SolicitudCitaInvalidaError('date debe ser YYYY-MM-DD');
     }
 
@@ -36,9 +38,12 @@ export class ConfirmarGrupoCitas {
       }
       grupo = await this.citas.buscarGrupoPorBookingGroup(ctx, {
         bookingGroupId: c.bookingGroupId,
-        fecha: c.date,
+        fecha: c.date ?? null,
       });
     } else {
+      if (!c.date) {
+        throw new SolicitudCitaInvalidaError('date debe ser YYYY-MM-DD');
+      }
       if (!c.packageId || !UUID_RE.test(c.packageId)) {
         throw new SolicitudCitaInvalidaError('packageId inválido');
       }

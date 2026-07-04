@@ -46,6 +46,14 @@ export function WeekView({
   const totalHeight = (HOUR_END - HOUR_START) * HOUR_HEIGHT;
   const filtered    = appointments.filter(a => !hiddenStatuses.includes(a.status));
 
+  // Reservas agrupadas sin paquete (a medida / multi-servicio): >1 cita con el mismo
+  // bookingGroupId → se marcan con un badge de grupo en el bloque.
+  const groupCounts = new Map<string, number>();
+  for (const a of appointments) {
+    if (a.bookingGroupId && !a.package?.eventType) groupCounts.set(a.bookingGroupId, (groupCounts.get(a.bookingGroupId) || 0) + 1);
+  }
+  const isGrouped = (a: Appointment) => !!a.bookingGroupId && !a.package?.eventType && (groupCounts.get(a.bookingGroupId) || 0) > 1;
+
   const now    = new Date();
   const nowTop = (now.getHours() + now.getMinutes() / 60 - HOUR_START) * HOUR_HEIGHT;
 
@@ -90,6 +98,9 @@ export function WeekView({
             );
           })}
         </div>
+
+        {/* Breathing space so the first row (6 a.m.) clears the sticky header */}
+        <div aria-hidden className="h-3 bg-white" />
 
         {/* Time grid — marked for drag detection */}
         <div className="flex" style={{ height: totalHeight }} data-cal-grid="1">
@@ -209,6 +220,7 @@ export function WeekView({
                       resizable={enableResize}
                       onResizeStart={onResizeStart}
                       hasPendingPayment={!!apt.bookingGroupId && !!pendingPaymentGroups?.has(apt.bookingGroupId)}
+                      grouped={isGrouped(apt)}
                     />
                   );
                 })}

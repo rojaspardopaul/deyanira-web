@@ -219,7 +219,14 @@ export class CrearReservaEnLote {
         comando.aDomicilio && recargo ? recargo.monto : null,
       );
     }
-    if (created[0]) this.notificador.nuevaReservaAlSalon(created[0]);
+    if (created[0]) {
+      this.notificador.nuevaReservaAlSalon(
+        created[0],
+        created,
+        infoPaqueteDesde(pkg),
+        comando.aDomicilio && recargo ? recargo.monto : null,
+      );
+    }
 
     return ReservaResultado.desde({
       appointments: created,

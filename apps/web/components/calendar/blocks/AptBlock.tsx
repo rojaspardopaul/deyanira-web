@@ -21,6 +21,8 @@ type AptBlockProps = {
   onResizeStart?: (apt: Appointment, e: React.PointerEvent) => void;
   /** Comprobante de pago por verificar → muestra indicador 💳 */
   hasPendingPayment?: boolean;
+  /** Parte de una reserva agrupada sin paquete (a medida / multi-servicio) → indicador de grupo. */
+  grouped?: boolean;
 };
 
 export function AptBlock({
@@ -28,6 +30,7 @@ export function AptBlock({
   draggable = false, onDragStart,
   resizable = false, onResizeStart,
   hasPendingPayment = false,
+  grouped = false,
 }: AptBlockProps) {
   const cfg = STATUS[apt.status];
   const startMin = timeToMin(apt.startTime);
@@ -42,7 +45,7 @@ export function AptBlock({
   // Cuántos badges de esquina hay → reservar ese ancho a la derecha del título
   // para que la hora/cliente no queden tapados por los iconos.
   const indicatorCount =
-    (apt.package?.eventType ? 1 : 0) + (apt.atHome ? 1 : 0) + (hasPendingPayment ? 1 : 0);
+    (apt.package?.eventType ? 1 : 0) + (grouped && !apt.package?.eventType ? 1 : 0) + (apt.atHome ? 1 : 0) + (hasPendingPayment ? 1 : 0);
 
   function handlePointerDown(e: React.PointerEvent) {
     if (!draggable || !onDragStart) return;
@@ -65,7 +68,7 @@ export function AptBlock({
       onClick={(e) => { e.stopPropagation(); onClick(apt); }}
     >
       {/* Indicadores de esquina (dentro del bloque para no recortarse con overflow-hidden) */}
-      <AptCornerBadges apt={apt} hasPendingPayment={hasPendingPayment} className="absolute top-1 right-1 z-30" />
+      <AptCornerBadges apt={apt} hasPendingPayment={hasPendingPayment} grouped={grouped} className="absolute top-1 right-1 z-30" />
 
       <div className="px-1.5 pt-1 pb-0.5 h-full flex flex-col justify-start">
         <p

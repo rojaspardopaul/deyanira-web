@@ -8,11 +8,21 @@ import type { ReciboPersistido } from '../domain/ports/ReciboRepositorio';
 /* eslint-disable @typescript-eslint/no-var-requires */
 const email = require('../../../lib/notifications/email') as {
   sendReceiptEmail: (a: unknown) => Promise<unknown>;
+  sendContractEmail: (a: unknown) => Promise<unknown>;
 };
 
 export class NotificadorRecibosEmail implements NotificadorRecibos {
   async enviarRecibo(recibo: ReciboPersistido, pdf: Buffer, contacto: Contacto): Promise<void> {
     await email.sendReceiptEmail({
+      receipt: recibo,
+      pdfBuffer: pdf,
+      email: contacto.email,
+      name: contacto.nombre,
+    });
+  }
+
+  async enviarContrato(recibo: ReciboPersistido, pdf: Buffer, contacto: Contacto): Promise<void> {
+    await email.sendContractEmail({
       receipt: recibo,
       pdfBuffer: pdf,
       email: contacto.email,

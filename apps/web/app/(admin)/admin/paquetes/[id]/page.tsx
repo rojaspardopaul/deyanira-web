@@ -740,11 +740,14 @@ export default function AdminEventDetailPage() {
                   <input type="checkbox" checked={pkgForm.highlighted} onChange={(e) => setPkgForm({ ...pkgForm, highlighted: e.target.checked })} className="w-4 h-4 rounded text-amber-500" />
                   <span className="text-sm font-medium flex items-center gap-1.5"><Star className="w-4 h-4" /> Recomendado</span>
                 </label>
-                <label className="inline-flex items-center gap-2 cursor-pointer">
+                <label className="inline-flex items-center gap-2 cursor-pointer" title="Si lo desactivas, el paquete no aparece en la web pero sí puedes reservarlo desde el panel (útil para paquetes a medida).">
                   <input type="checkbox" checked={pkgForm.isActive} onChange={(e) => setPkgForm({ ...pkgForm, isActive: e.target.checked })} className="w-4 h-4 rounded text-amber-500" />
-                  <span className="text-sm font-medium">Activo</span>
+                  <span className="text-sm font-medium">Publicar en la web</span>
                 </label>
               </div>
+              <p className="text-[11px] text-gray-400 -mt-2">
+                Si desmarcas <strong>Publicar en la web</strong>, el paquete se oculta del sitio público pero sigue disponible para reservas manuales desde el panel (paquetes a medida).
+              </p>
 
               {/* Adelanto */}
               <div className="rounded-xl border border-pink-100 bg-pink-50/40 p-3">

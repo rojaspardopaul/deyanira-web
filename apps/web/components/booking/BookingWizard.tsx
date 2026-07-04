@@ -720,7 +720,11 @@ export default function BookingWizard({
       {/* En el paso 1 el resumen del paquete vive dentro del PackageCard;
           en pasos posteriores mostramos el banner compacto como recordatorio. */}
       {packageInfo && step > 1 && (
-        <PackageBanner pkg={packageInfo} onClear={clearPackage} />
+        <PackageBanner
+          pkg={packageInfo}
+          onClear={clearPackage}
+          extraPen={trialEnabled && packageInfo.trialAddon ? Number(packageInfo.trialAddon.extraPricePen) : 0}
+        />
       )}
       <div className="px-5 pt-4 pb-2">
         {step === 1 && (

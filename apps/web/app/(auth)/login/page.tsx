@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Eye, EyeOff } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import Turnstile from '@/components/ui/Turnstile';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -30,6 +31,10 @@ function LoginContent() {
   const [loading, setLoading]       = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError]           = useState('');
+  // Anti-bot: token para el captcha de Supabase Auth (Attack Protection → Turnstile).
+  // Los tokens son de un solo uso: tras un intento fallido se remonta el widget (nonce).
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [captchaNonce, setCaptchaNonce] = useState(0);
 
   // Forgot password state
   const [forgotMode, setForgotMode] = useState(false);
@@ -42,9 +47,17 @@ function LoginContent() {
     setLoading(true);
     setError('');
     const supabase = createClient();
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+      options: captchaToken ? { captchaToken } : undefined,
+    });
     if (error) {
-      setError('Email o contraseña incorrectos');
+      setError(error.message.toLowerCase().includes('captcha')
+        ? 'No pudimos verificar que eres humano. Recarga la página e intenta de nuevo.'
+        : 'Email o contraseña incorrectos');
+      setCaptchaToken('');
+      setCaptchaNonce(n => n + 1); // el token es de un solo uso: remontar el widget
       setLoading(false);
       return;
     }
@@ -181,6 +194,8 @@ function LoginContent() {
             {error && (
               <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-600 text-sm">{error}</div>
             )}
+
+            <Turnstile key={captchaNonce} onToken={setCaptchaToken} className="flex justify-center" />
 
             <button type="submit" disabled={loading}
               className="w-full py-3 bg-primary-600 hover:bg-primary-500 text-white font-bold rounded-full text-sm transition-all disabled:opacity-50"

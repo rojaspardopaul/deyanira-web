@@ -60,8 +60,17 @@ export interface Notificador {
     atHomeExtraPen: number | null,
   ): void;
 
-  /** Aviso al salón de nueva reserva para revisar/confirmar. */
-  nuevaReservaAlSalon(cita: CitaPersistida): void;
+  /**
+   * Aviso al salón de nueva reserva para revisar/confirmar. Para reservas en lote
+   * (paquete / varios servicios) se pasa el grupo completo + info del paquete para
+   * que el correo muestre todos los servicios y el desglose (paquete + adicional + total).
+   */
+  nuevaReservaAlSalon(
+    cita: CitaPersistida,
+    grupo?: CitaPersistida[],
+    paquete?: InfoPaquete | null,
+    atHomeExtraPen?: number | null,
+  ): void;
 
   /** Aviso al cliente de cancelación. */
   citaCancelada(cita: CitaPersistida, contacto: Contacto, motivo: string): void;

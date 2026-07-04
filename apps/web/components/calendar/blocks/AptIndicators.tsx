@@ -6,7 +6,7 @@
 // aquí van: categoría de servicio, paquete (novia/quinceañera), a domicilio y pago
 // por verificar. Colores de categoría desde el mapa central lib/categoryTheme.ts.
 
-import { Home } from 'lucide-react';
+import { Home, Layers } from 'lucide-react';
 import { getCategoryTheme, type CategoryTheme } from '@/lib/categoryTheme';
 import { eventTypeIcon } from '../utils/package';
 import type { Appointment } from '../types';
@@ -57,10 +57,13 @@ export function AtHomeChip({ apt, className = '' }: { apt: Pick<Appointment, 'at
 export function AptCornerBadges({
   apt,
   hasPendingPayment = false,
+  grouped = false,
   className = '',
 }: {
   apt: Pick<Appointment, 'package' | 'atHome' | 'atHomeDistrict'>;
   hasPendingPayment?: boolean;
+  /** La cita es parte de una reserva agrupada sin paquete (a medida / multi-servicio). */
+  grouped?: boolean;
   className?: string;
 }) {
   const ev = apt.package?.eventType;
@@ -74,6 +77,17 @@ export function AptCornerBadges({
         style={{ backgroundColor: ev.accentColor || '#d4af37' }}
       >
         {eventTypeIcon(ev)}
+      </span>,
+    );
+  }
+  if (grouped && !ev) {
+    badges.push(
+      <span
+        key="grp"
+        title="Reserva agrupada (varios servicios juntos)"
+        className="w-[15px] h-[15px] rounded-full bg-violet-500 ring-1 ring-white flex items-center justify-center shadow-sm"
+      >
+        <Layers className="w-2.5 h-2.5 text-white" />
       </span>,
     );
   }

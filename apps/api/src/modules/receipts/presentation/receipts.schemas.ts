@@ -46,3 +46,19 @@ export const AgregarPagoSchema = z
     note: z.string().max(300).nullish(),
   })
   .strict();
+
+// Datos que el admin ingresa para el contrato (no se persisten). Fechas 'YYYY-MM-DD'
+// y hora 'HH:mm' — mismo contrato de formato que el resto de la app.
+const YMD = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'fecha inválida');
+const HM = z.string().regex(/^\d{2}:\d{2}$/, 'hora inválida');
+
+export const ContratoDatosSchema = z
+  .object({
+    clienteDni: z.string().max(20).nullish(),
+    serviceDate: YMD.nullish(),
+    serviceTime: HM.nullish(),
+    location: z.string().max(200).nullish(),
+    dueDate: YMD.nullish(),
+    extraTerms: z.string().max(2000).nullish(),
+  })
+  .strict();

@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
-import { X, Download, Mail, Ban, Plus, Loader2, Check } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { X, Download, Mail, Ban, Plus, Loader2, Check, FileText } from 'lucide-react';
 import DateTimePicker from '@/components/ui/datetime';
 import { adminApi } from '@/lib/api';
 import { confirmAction } from '@/lib/confirm';
-import type { Receipt } from '@/features/receipts/api/receipts.api';
+import type { Receipt, SavedContract } from '@/features/receipts/api/receipts.api';
 import { STATUS_UI, METHODS, METHOD_LABEL, money, fmtDate } from './labels';
+import ContractModal from './ContractModal';
 
 export default function ReceiptDetailModal({
   receipt: initial,
@@ -25,6 +26,14 @@ export default function ReceiptDetailModal({
   const [payNote, setPayNote] = useState('');
   const [busy, setBusy] = useState<'' | 'pay' | 'pdf' | 'email' | 'cancel'>('');
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [showContract, setShowContract] = useState(false);
+  const [contract, setContract] = useState<SavedContract | null>(null);
+
+  // ¿Ya hay contrato guardado para este recibo? (para el indicador del botón)
+  function loadContract() {
+    adminApi().receipts.getContract(receipt.id).then((c) => setContract(c)).catch(() => {});
+  }
+  useEffect(loadContract, [receipt.id]);
 
   const st = STATUS_UI[receipt.status] || STATUS_UI.pending;
   const canPay = receipt.status !== 'paid' && receipt.status !== 'cancelled' && receipt.balancePen > 0;
@@ -94,6 +103,7 @@ export default function ReceiptDetailModal({
   }
 
   return (
+    <>
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4" onClick={onClose}>
       <div className="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
@@ -199,6 +209,12 @@ export default function ReceiptDetailModal({
             </button>
           ) : <span />}
           <div className="flex items-center gap-2">
+            {receipt.status !== 'cancelled' && (
+              <button onClick={() => setShowContract(true)} title={contract ? `Contrato ${contract.contractNumber} guardado` : 'Generar contrato de servicio'} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-pink-700 bg-pink-50 hover:bg-pink-100 border border-pink-200">
+                <FileText className="w-3.5 h-3.5" /> Contrato
+                {contract && <Check className="w-3.5 h-3.5 text-green-600" />}
+              </button>
+            )}
             <button onClick={downloadPdf} disabled={busy === 'pdf'} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 bg-gray-100 hover:bg-gray-200 disabled:opacity-50">
               {busy === 'pdf' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />} PDF
             </button>
@@ -214,5 +230,8 @@ export default function ReceiptDetailModal({
         </div>
       </div>
     </div>
+
+    {showContract && <ContractModal receipt={receipt} onClose={() => { setShowContract(false); loadContract(); }} />}
+    </>
   );
 }

@@ -35,9 +35,15 @@ export interface CrearPaqueteAdminComando {
   readonly notes?: string | null;
   readonly recordDeposit?: boolean;
   readonly depositPaidPen?: number | null;
+  readonly depositPaidAt?: string | null; // fecha real del pago 'YYYY-MM-DD'
   readonly method?: string;
   readonly proofImageUrl?: string | null;
   readonly adminId?: string | null; // verifiedBy
+  // Lugar / servicio a domicilio (informativo: no cambia el precio del paquete).
+  readonly atHome?: boolean;
+  readonly atHomeAddress?: string | null;
+  readonly atHomeDistrict?: string | null;
+  readonly clientPickup?: boolean;
 }
 
 export interface ResultadoCrearPaqueteAdmin {
@@ -121,8 +127,23 @@ export class CrearPaqueteAdmin {
         method: c.method || 'cash',
         proofImageUrl: c.proofImageUrl || null,
         verifiedBy: c.adminId || null,
+        // 'YYYY-MM-DD' → mediodía UTC: al recortar el ISO (recibo/contrato) queda la fecha correcta.
+        paidAt: c.depositPaidAt && DATE_RE.test(c.depositPaidAt) ? new Date(`${c.depositPaidAt}T12:00:00Z`) : null,
       };
     }
+
+    // Lugar / a domicilio (informativo). Si es a domicilio, la dirección es obligatoria.
+    const aDomicilio = Boolean(c.atHome);
+    const direccion = c.atHomeAddress ? String(c.atHomeAddress).trim().slice(0, 200) : '';
+    if (aDomicilio && !direccion) {
+      throw new SolicitudCitaInvalidaError('La dirección es obligatoria para servicio a domicilio');
+    }
+    const domicilio = {
+      aDomicilio,
+      direccion: aDomicilio ? direccion : null,
+      distrito: aDomicilio && c.atHomeDistrict ? String(c.atHomeDistrict).slice(0, 80) : null,
+      recogeCliente: aDomicilio ? Boolean(c.clientPickup) : false,
+    };
 
     const customerId = c.customerId && UUID_RE.test(c.customerId) ? c.customerId : null;
     const { created, payment } = await this.citas.crearPaqueteAdmin(ctx, {
@@ -136,6 +157,7 @@ export class CrearPaqueteAdmin {
         guestPhone: c.guestPhone ? String(c.guestPhone).slice(0, 20) : null,
         guestEmail: c.guestEmail ? String(c.guestEmail).slice(0, 100) : null,
       },
+      domicilio,
       deposito,
     });
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { X, Plus, Trash2, Loader2, Search, User, CalendarClock, Check, Link2, Sparkles } from 'lucide-react';
+import { X, Plus, Trash2, Loader2, Search, User, CalendarClock, Check, Link2, Sparkles, ChevronUp, ChevronDown } from 'lucide-react';
 import DateTimePicker from '@/components/ui/datetime';
 import { adminApi } from '@/lib/api';
 import type { Receipt, CustomerBooking } from '@/features/receipts/api/receipts.api';
@@ -171,6 +171,16 @@ export default function NewReceiptModal({
     setLines((ls) => ls.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
   const addLine = () => setLines((ls) => [...ls, { description: '', amount: '' }]);
   const removeLine = (i: number) => setLines((ls) => (ls.length > 1 ? ls.filter((_, idx) => idx !== i) : ls));
+  // Reordenar líneas del recibo (sube/baja una posición). El orden se refleja tal cual
+  // en el recibo y el contrato (items con sortOrder = posición).
+  const moveLine = (i: number, dir: -1 | 1) =>
+    setLines((ls) => {
+      const j = i + dir;
+      if (j < 0 || j >= ls.length) return ls;
+      const next = ls.slice();
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
 
   const setPay = (i: number, patch: Partial<PayRow>) =>
     setPayments((ps) => ps.map((p, idx) => (idx === i ? { ...p, ...patch } : p)));
@@ -349,7 +359,11 @@ export default function NewReceiptModal({
                 </div>
                 <div className="divide-y divide-gray-100">
                   {lines.map((l, i) => (
-                    <div key={i} className="flex items-center gap-2 px-2 py-1">
+                    <div key={i} className="flex items-center gap-1.5 px-2 py-1">
+                      <div className="flex flex-col shrink-0 -space-y-1">
+                        <button onClick={() => moveLine(i, -1)} disabled={i === 0} className="text-gray-300 hover:text-gray-600 disabled:opacity-20 disabled:hover:text-gray-300" title="Subir"><ChevronUp className="w-3.5 h-3.5" /></button>
+                        <button onClick={() => moveLine(i, 1)} disabled={i === lines.length - 1} className="text-gray-300 hover:text-gray-600 disabled:opacity-20 disabled:hover:text-gray-300" title="Bajar"><ChevronDown className="w-3.5 h-3.5" /></button>
+                      </div>
                       <input className="flex-1 bg-transparent px-1 py-1.5 text-sm focus:outline-none" value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} placeholder="Descripción…" />
                       <div className="relative w-24 shrink-0">
                         <span className="absolute left-1.5 top-1/2 -translate-y-1/2 text-xs text-gray-400">S/</span>

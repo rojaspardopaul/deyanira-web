@@ -1,6 +1,6 @@
 'use client';
 
-import { Plus, Clock, User, Scissors, Calendar } from 'lucide-react';
+import { Plus, Clock, User, Scissors, Calendar, Layers } from 'lucide-react';
 import { STATUS } from '../status';
 import { isPastDate, isPastDateTime, clientName } from '../utils/date';
 import { fmtTime12 } from '../utils/time';
@@ -28,6 +28,15 @@ export function DayPanel({
   const isPast = isPastDate(selectedDate);
   const isPastTimeBool = selectedTime ? isPastDateTime(selectedDate, selectedTime) : false;
   const canCreate = adminRole !== 'estilista' && !isPast && !isPastTimeBool;
+
+  // Reservas agrupadas SIN paquete (a medida / multi-servicio): varias citas del
+  // mismo bookingGroupId. Se marcan con un chip "Grupo" para notar que van juntas.
+  const groupCounts = new Map<string, number>();
+  for (const a of dayApts) {
+    if (a.bookingGroupId) groupCounts.set(a.bookingGroupId, (groupCounts.get(a.bookingGroupId) || 0) + 1);
+  }
+  const isGrouped = (a: Appointment) =>
+    !a.package?.eventType && !!a.bookingGroupId && (groupCounts.get(a.bookingGroupId) || 0) > 1;
 
   return (
     <div className="flex flex-col h-full bg-white">
@@ -100,7 +109,7 @@ export function DayPanel({
                 <p className="text-xs text-gray-600 truncate flex items-center gap-1">
                   <Scissors className="w-3 h-3 text-gray-400" />{apt.service.name}
                 </p>
-                {(apt.service.category || apt.package?.eventType || apt.atHome) && (
+                {(apt.service.category || apt.package?.eventType || apt.atHome || isGrouped(apt)) && (
                   <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
                     <CategoryChip apt={apt} />
                     {apt.package?.eventType && (
@@ -110,6 +119,14 @@ export function DayPanel({
                         title={`Paquete ${apt.package.eventType.name}`}
                       >
                         {eventTypeIcon(apt.package.eventType)} {apt.package.name}
+                      </span>
+                    )}
+                    {isGrouped(apt) && (
+                      <span
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold leading-none bg-violet-100 text-violet-700"
+                        title="Parte de una reserva agrupada (varios servicios juntos)"
+                      >
+                        <Layers className="w-3 h-3" /> Grupo
                       </span>
                     )}
                     <AtHomeChip apt={apt} />

@@ -457,22 +457,48 @@ function bookingSummaryTable({ packageInfo, appointments, atHomeExtraPen }) {
   // esa cita (una sola vez, solo sin paquete) para no contarlo dos veces.
   const extra = Number(atHomeExtraPen || 0);
   let extraYaDescontado = false;
-  const rows = appointments.map((apt) => {
-    const isOnDuty = apt.onDutyStaff || !apt.staff;
-    const staffName = isOnDuty ? 'Estilista de turno' : (apt.staff?.name || '—');
-    const incluida = usePkgPricing && esIncluida(apt);
-    let displayPen = apt.totalPen != null ? Number(apt.totalPen) : null;
-    if (!usePkgPricing && !incluida && displayPen != null && extra > 0 && !extraYaDescontado) {
-      displayPen -= extra;
-      extraYaDescontado = true;
+  // Agrupa por lineGroup (reserva a medida): varios servicios del mismo grupo → UNA
+  // fila con los nombres unidos ("A + B") y el precio sumado. lineGroup null = fila
+  // suelta (paquetes y reservas web quedan igual: cada cita es su propia fila).
+  const orderKeys = [];
+  const grouped = new Map();
+  appointments.forEach((apt, idx) => {
+    const key = apt.lineGroup != null ? `g:${apt.lineGroup}` : `s:${idx}`;
+    if (!grouped.has(key)) { grouped.set(key, []); orderKeys.push(key); }
+    grouped.get(key).push(apt);
+  });
+
+  const rows = orderKeys.map((key) => {
+    const grp = grouped.get(key);
+    const first = grp[0];
+    const isOnDuty = first.onDutyStaff || !first.staff;
+    const staffName = isOnDuty ? 'Estilista de turno' : (first.staff?.name || '—');
+    const incluida = usePkgPricing && grp.every((a) => esIncluida(a));
+    let sum = 0;
+    let anyPrice = false;
+    for (const a of grp) {
+      if (a.totalPen == null) continue;
+      let dp = Number(a.totalPen);
+      if (!usePkgPricing && extra > 0 && !extraYaDescontado) { dp -= extra; extraYaDescontado = true; }
+      sum += dp;
+      anyPrice = true;
     }
+    // Nombres en el orden en que el admin escribió los servicios (lineOrder), no por
+    // hora: dos servicios del mismo grupo pueden compartir hora de inicio.
+    const names = grp
+      .slice()
+      .sort((a, b) => (Number(a.lineOrder) || 0) - (Number(b.lineOrder) || 0))
+      .map((a) => a.service?.name || '—')
+      .join(' + ');
+    const startT = grp.reduce((m, a) => (!m || a.startTime < m ? a.startTime : m), '');
+    const endT = grp.reduce((m, a) => (!m || a.endTime > m ? a.endTime : m), '');
     const priceCell = incluida
       ? `<span style="font-size:11.5px;font-style:italic;color:${T.color.textMuted};">Incluido en el paquete</span>`
-      : (displayPen != null ? esc(fmtPrice(displayPen)) : '');
+      : (anyPrice ? esc(fmtPrice(sum)) : '');
     return `<tr>
       <td style="padding:11px 16px;font-family:${T.font.sans};font-size:13px;color:${T.color.cream};border-bottom:1px solid ${T.color.rowLine};">
-        <strong>${esc(apt.service?.name || '—')}</strong>
-        <div style="font-size:11px;color:${T.color.textFaint};margin-top:2px;">${apt.date ? `${esc(capFirst(fmtShort(apt.date)))} · ` : ''}${esc(fmt12(apt.startTime))} – ${esc(fmt12(apt.endTime))} · ${esc(staffName)}</div>
+        <strong>${esc(names)}</strong>
+        <div style="font-size:11px;color:${T.color.textFaint};margin-top:2px;">${first.date ? `${esc(capFirst(fmtShort(first.date)))} · ` : ''}${esc(fmt12(startT))} – ${esc(fmt12(endT))} · ${esc(staffName)}</div>
       </td>
       <td style="padding:11px 16px;font-family:${T.font.sans};font-size:13px;color:${T.color.cream};text-align:right;border-bottom:1px solid ${T.color.rowLine};white-space:nowrap;">
         ${priceCell}
@@ -812,12 +838,18 @@ async function sendAppointmentReminder({ appointment, email, name, hoursBefore }
 }
 
 // ── Notificación interna al salón (nueva solicitud) ───────────
-async function sendNewBookingToSalon({ appointment }) {
+// Con `appointments` (reserva en lote / paquete) muestra TODOS los servicios con
+// su desglose (paquete + adicional + total, misma tabla que el correo al cliente).
+// Con una sola cita conserva el formato original.
+async function sendNewBookingToSalon({ appointment, appointments, packageInfo, atHomeExtraPen }) {
   const adminEmail = env.SALON_ADMIN_EMAIL;
   if (!canSend() || !adminEmail) return;
   const settings = await getEmailSettings();
 
-  const apt         = appointment;
+  const group = (appointments && appointments.length ? appointments : [appointment]).filter(Boolean);
+  const apt   = group[0];
+  if (!apt) return;
+  const esGrupo     = group.length > 1 || Boolean(packageInfo);
   const clientName  = apt.customer?.name  || apt.guestName  || 'Cliente sin nombre';
   const clientPhone = apt.customer?.phone || apt.guestPhone || '';
   const clientEmail = apt.customer?.email || apt.guestEmail || '—';
@@ -827,31 +859,38 @@ async function sendNewBookingToSalon({ appointment }) {
     ? `https://wa.me/${String(clientPhone).replace(/\D/g, '')}?text=${encodeURIComponent(`Hola ${clientName}, te escribimos de ${SALON} sobre tu reserva.`)}`
     : '';
 
-  const isOnDuty   = apt.onDutyStaff || !apt.staff;
-  const staffLabel = isOnDuty ? 'Por asignar (turno)' : (apt.staff?.name || '—');
+  const isOnDuty   = group.some((a) => a.onDutyStaff || !a.staff);
+  const staffLabel = (apt.onDutyStaff || !apt.staff) ? 'Por asignar (turno)' : (apt.staff?.name || '—');
 
   const rows = [
     ['Cliente',   clientName],
     ['Teléfono',  clientPhone || '—'],
     ['Email',     clientEmail],
-    ['Servicio',  apt.service?.name || '—'],
-    ['Estilista', staffLabel],
-    ['Fecha',     capFirst(fmtDate(apt.date))],
-    ['Hora',      `${fmt12(apt.startTime)} – ${fmt12(apt.endTime)}`],
-    ['Total',     { html: `<strong style="color:${T.color.gold};">${esc(fmtPrice(apt.totalPen))}</strong>` }],
   ];
-  if (apt.atHome && apt.atHomeAddress) {
-    rows.push(['Tipo', apt.clientPickup ? '🚗 El cliente recoge a la estilista (sin recargo)' : 'Servicio a domicilio']);
-    rows.push(['Dirección', `${apt.atHomeAddress}, ${apt.atHomeDistrict || ''}`]);
+  if (!esGrupo) {
+    rows.push(
+      ['Servicio',  apt.service?.name || '—'],
+      ['Estilista', staffLabel],
+      ['Fecha',     capFirst(fmtDate(apt.date))],
+      ['Hora',      `${fmt12(apt.startTime)} – ${fmt12(apt.endTime)}`],
+      ['Total',     { html: `<strong style="color:${T.color.gold};">${esc(fmtPrice(apt.totalPen))}</strong>` }],
+    );
   }
-  if (apt.notes) rows.push(['Notas', apt.notes]);
+  const atHomeApt = group.find((a) => a.atHome && a.atHomeAddress);
+  if (atHomeApt) {
+    rows.push(['Tipo', atHomeApt.clientPickup ? '🚗 El cliente recoge a la estilista (sin recargo)' : 'Servicio a domicilio']);
+    rows.push(['Dirección', `${atHomeApt.atHomeAddress}, ${atHomeApt.atHomeDistrict || ''}`]);
+  }
+  const notas = group.map((a) => a.notes).find(Boolean);
+  if (notas) rows.push(['Notas', notas]);
 
   const body = `
     ${heading('📅', 'Nueva solicitud de reserva', T.color.gold)}
-    ${bodyText(`Hay una nueva cita <strong style="color:#f6ecf0;">por confirmar</strong>. Ref: <strong>#${esc(shortId)}</strong>`)}
+    ${bodyText(`Hay una nueva ${esGrupo ? 'reserva' : 'cita'} <strong style="color:#f6ecf0;">por confirmar</strong>. Ref: <strong>#${esc(shortId)}</strong>`)}
     ${infoTable(rows)}
+    ${esGrupo ? bookingSummaryTable({ packageInfo, appointments: group, atHomeExtraPen }) : ''}
     ${isOnDuty ? alertBox('<strong>Requiere asignación de estilista</strong> (cita de turno). Asigna desde el panel.', 'warning') : ''}
-    ${apt.atHome ? alertBox(apt.clientPickup
+    ${atHomeApt ? alertBox(atHomeApt.clientPickup
       ? '🚗 <strong>El cliente recoge a la estilista</strong> — Pasa por ella al salón y la devuelve al terminar. Sin recargo.'
       : '<strong>Servicio a domicilio</strong> — Coordinar horario de llegada con el cliente.', 'info') : ''}
     ${goldDivider()}
@@ -1102,6 +1141,39 @@ async function sendReceiptEmail({ receipt, pdfBuffer, email, name }) {
   });
 }
 
+// Contrato de prestación de servicios (PDF adjunto). Acción manual del admin desde
+// el detalle del recibo — para clientas que piden un documento formal.
+const { contractNumber } = require('../receipts/contractHtml');
+async function sendContractEmail({ receipt, pdfBuffer, email, name }) {
+  if (!canSend() || !email) return;
+  const settings = await getEmailSettings();
+  const num    = contractNumber(receipt.receiptNumber);
+  const total  = Number(receipt.totalPen || 0);
+  const pagado = Number(receipt.paidPen || 0);
+  const saldo  = Number(receipt.balancePen != null ? receipt.balancePen : total - pagado);
+
+  const body = `
+    ${heading('📄', 'Tu contrato de servicio')}
+    ${greeting(name || receipt.customerName)}
+    ${bodyText(`Adjuntamos tu contrato <strong style="color:#f6ecf0;">${esc(num)}</strong> en PDF, con el detalle del servicio y las condiciones acordadas.`)}
+    ${infoTable([
+      ['N° de contrato', num],
+      ...(receipt.title ? [['Servicio', receipt.title]] : []),
+      ['Precio total', fmtPrice(total)],
+      ['Adelanto pagado', { html: `<strong style="color:${T.color.positive};">${esc(fmtPrice(pagado))}</strong>` }],
+      ['Saldo', { html: `<strong style="color:${saldo > 0 ? T.color.warning.fg : T.color.positive};">${esc(fmtPrice(saldo))}</strong>` }],
+    ])}
+    ${alertBox('Revisa el documento adjunto. Ante cualquier duda, responde a este correo o escríbenos por WhatsApp.', 'info')}
+    ${SALON_PHONE ? ctaBtnGhost('Escribir por WhatsApp', `https://wa.me/${SALON_PHONE}`) : ''}
+  `;
+  await safeSend('contract', {
+    to: email,
+    subject: `Contrato ${num} — ${SALON}`,
+    html: baseHtml('Tu contrato de servicio', body, settings),
+    attachments: pdfBuffer ? [{ filename: `Contrato-${num}.pdf`, content: pdfBuffer }] : undefined,
+  });
+}
+
 // ════════════════════════════════════════════════════════════
 //  LIBRO DE RECLAMACIONES (INDECOPI)
 // ════════════════════════════════════════════════════════════
@@ -1209,6 +1281,7 @@ module.exports = {
   sendDepositProofToSalon,
   sendOrderProofToSalon,
   sendReceiptEmail,
+  sendContractEmail,
   // libro de reclamaciones
   sendReclamacionAcuse,
   sendReclamacionAlSalon,

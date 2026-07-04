@@ -68,6 +68,27 @@ export interface NuevoPagoInput {
   note?: string | null;
 }
 
+// Datos del contrato (los ingresa el admin). Fechas 'YYYY-MM-DD', hora 'HH:mm' —
+// mismo contrato de formato que el DateTimePicker. Se persisten (ver SavedContract).
+export interface ContractData {
+  clienteDni?: string | null;
+  serviceDate?: string | null;
+  serviceTime?: string | null;
+  location?: string | null;
+  dueDate?: string | null;
+  extraTerms?: string | null;
+}
+
+// Contrato ya guardado (persistido, ligado al recibo).
+export interface SavedContract extends ContractData {
+  id: string;
+  contractNumber: string;
+  receiptId: string;
+  lastSentAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface BookingDeposit {
   totalPen: number;
   depositPen: number;
@@ -91,8 +112,47 @@ export interface CustomerBooking {
   deposit: BookingDeposit | null;
 }
 
+export interface BookingScheduleItem {
+  serviceName: string;
+  date: string;       // 'YYYY-MM-DD'
+  startTime: string;  // 'HH:mm'
+  endTime: string;
+  atHome: boolean;
+  address: string | null;
+  district: string | null;
+  isTrial: boolean;
+}
+
+// Detalle de la reserva vinculada — fechas reales de las citas (día central + prueba).
+export interface BookingDetail {
+  bookingGroupId: string;
+  isPackage: boolean;
+  packageName: string | null;
+  eventTypeName: string | null;
+  centralDate: string | null;
+  centralTime: string | null;
+  atHome: boolean;
+  locationLabel: string;
+  appointments: BookingScheduleItem[];
+  trials: { serviceName: string; date: string; startTime: string }[];
+}
+
 const mut = (method: 'POST', body?: unknown): RequestOptions => ({ method, body, admin: true });
 const get = (): RequestOptions => ({ admin: true });
+
+// Cabeceras de auth admin para los fetch CRUDOS (PDF blob). Espeja la lógica de
+// apiFetch: Bearer del JWT (localStorage) o, en su defecto, X-CSRF-Token de cookie.
+function adminHeaders(withJson: boolean): Record<string, string> {
+  const h: Record<string, string> = {};
+  if (withJson) h['Content-Type'] = 'application/json';
+  if (typeof window !== 'undefined') {
+    const jwt = window.localStorage.getItem('admin_token');
+    if (jwt && jwt !== 'cookie-session') h['Authorization'] = `Bearer ${jwt}`;
+    const m = document.cookie.match(/(?:^|;\s*)admin_csrf=([^;]+)/);
+    if (m) h['X-CSRF-Token'] = decodeURIComponent(m[1]);
+  }
+  return h;
+}
 
 export const receiptsApi = {
   list: (params?: { status?: string; q?: string }) => {
@@ -103,6 +163,8 @@ export const receiptsApi = {
     return apiFetch<Receipt[]>(`/admin/receipts${s ? `?${s}` : ''}`, get());
   },
   get: (id: string) => apiFetch<Receipt>(`/admin/receipts/${encodeURIComponent(id)}`, get()),
+  bookingDetail: (id: string) =>
+    apiFetch<BookingDetail | null>(`/admin/receipts/${encodeURIComponent(id)}/booking-detail`, get()),
   customerBookings: (params: { customerId?: string | null; phone?: string | null }) => {
     const qs = new URLSearchParams();
     if (params.customerId) qs.set('customerId', params.customerId);
@@ -122,6 +184,27 @@ export const receiptsApi = {
       cache: 'no-store',
     });
     if (!res.ok) throw new Error('No se pudo generar el PDF');
+    return res.blob();
+  },
+  // Contrato persistido del recibo (para prellenar). null si aún no se ha guardado.
+  getContract: (id: string) =>
+    apiFetch<SavedContract | null>(`/admin/receipts/${encodeURIComponent(id)}/contract`, get()),
+  // Guardar (upsert) los datos del contrato sin generar PDF ni enviar.
+  saveContract: (id: string, contract: ContractData) =>
+    apiFetch<SavedContract>(`/admin/receipts/${encodeURIComponent(id)}/contract`, mut('POST', contract)),
+  // Contrato de servicio — enviar por correo con PDF adjunto.
+  sendContractEmail: (id: string, contract: ContractData) =>
+    apiFetch<{ sent: true; email: string }>(`/admin/receipts/${encodeURIComponent(id)}/contract/send-email`, mut('POST', contract)),
+  // Contrato PDF: POST (los datos del contrato van en el body) → Blob.
+  contractPdfBlob: async (id: string, contract: ContractData): Promise<Blob> => {
+    const res = await fetch(`${API_URL}/api/admin/receipts/${encodeURIComponent(id)}/contract/pdf`, {
+      method: 'POST',
+      credentials: 'include',
+      cache: 'no-store',
+      headers: adminHeaders(true),
+      body: JSON.stringify(contract),
+    });
+    if (!res.ok) throw new Error('No se pudo generar el contrato');
     return res.blob();
   },
 };

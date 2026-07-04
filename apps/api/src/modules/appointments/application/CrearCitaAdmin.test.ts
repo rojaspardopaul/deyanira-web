@@ -16,6 +16,7 @@ function crearDeps(o: { servicio?: { pricePen: unknown } | null; conflicto?: Con
   const citas = {
     buscarServicioBasico: vi.fn(async () => (o.servicio === undefined ? { pricePen: 120 } : o.servicio)),
     buscarConflictoAdmin: vi.fn(async () => o.conflicto ?? null),
+    asegurarClienteWalkIn: vi.fn(async () => 'cust-walkin'),
     crearAdmin,
   } as unknown as CitaRepositorio;
   const uc = new CrearCitaAdmin(citas, reloj);
@@ -91,5 +92,22 @@ describe('CrearCitaAdmin', () => {
     await uc.ejecutar(ctx, body({ status: 'pending' }));
     const datos = crearAdmin.mock.calls[0][1] as DatosCitaAdmin;
     expect(datos.estadoBd).toBe('pending');
+  });
+
+  it('sin customerId: crea/reusa un cliente walk-in y lo vincula a la cita', async () => {
+    const { uc, citas, crearAdmin } = crearDeps();
+    await uc.ejecutar(ctx, body({ guestPhone: '999888777' }));
+    expect(citas.asegurarClienteWalkIn).toHaveBeenCalledOnce();
+    const datos = crearAdmin.mock.calls[0][1] as DatosCitaAdmin;
+    expect(datos.customerId).toBe('cust-walkin');
+  });
+
+  it('con customerId válido lo usa directo (no crea walk-in)', async () => {
+    const { uc, citas, crearAdmin } = crearDeps();
+    const CUST = '33333333-3333-3333-3333-333333333333';
+    await uc.ejecutar(ctx, body({ customerId: CUST }));
+    expect(citas.asegurarClienteWalkIn).not.toHaveBeenCalled();
+    const datos = crearAdmin.mock.calls[0][1] as DatosCitaAdmin;
+    expect(datos.customerId).toBe(CUST);
   });
 });

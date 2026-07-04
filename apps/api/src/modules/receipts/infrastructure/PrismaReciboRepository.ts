@@ -19,7 +19,15 @@ import type {
   FiltrosRecibos,
   BookingResumen,
   CriterioBookings,
+  DetalleReserva,
+  ContratoPersistido,
+  DatosContratoPersistir,
 } from '../domain/ports/ReciboRepositorio';
+
+/* eslint-disable @typescript-eslint/no-var-requires */
+const { computeBookingDetail } = require('../../../lib/receipts/bookingDetail') as {
+  computeBookingDetail: (prisma: unknown, bookingGroupId: string | null) => Promise<DetalleReserva | null>;
+};
 
 const ESTADOS_VALIDOS = ['pending', 'partial', 'paid', 'cancelled'];
 
@@ -41,11 +49,67 @@ function iso(v: unknown): string {
   return typeof v === 'string' ? v : new Date().toISOString();
 }
 
+// 'YYYY-MM-DD' → Date a mediodía UTC (para @db.Date sin corrimiento de zona). null si vacío.
+function dateOrNull(ymd: string | null | undefined): Date | null {
+  return ymd && /^\d{4}-\d{2}-\d{2}$/.test(ymd) ? new Date(`${ymd}T12:00:00Z`) : null;
+}
+// Date/@db.Date → 'YYYY-MM-DD' (corta el ISO sin conversión de zona). null si vacío.
+function ymdOrNull(d: unknown): string | null {
+  if (d instanceof Date) return d.toISOString().slice(0, 10);
+  return typeof d === 'string' && d ? d.slice(0, 10) : null;
+}
+/* eslint-disable @typescript-eslint/no-explicit-any */
+function mapContract(row: any): ContratoPersistido {
+  return {
+    id: row.id,
+    contractNumber: row.contractNumber,
+    receiptId: row.receiptId,
+    clienteDni: row.clienteDni ?? null,
+    serviceDate: ymdOrNull(row.serviceDate),
+    serviceTime: row.serviceTime ?? null,
+    location: row.location ?? null,
+    dueDate: ymdOrNull(row.dueDate),
+    extraTerms: row.extraTerms ?? null,
+    lastSentAt: row.lastSentAt ? iso(row.lastSentAt) : null,
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
+  };
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
 function estadoPor(total: number, pagado: number): string {
   if (pagado <= 0) return 'pending';
   if (pagado >= total) return 'paid';
   return 'partial';
 }
+
+// Agrupa las citas de una reserva a medida por `lineGroup` en líneas de recibo:
+// varios servicios del mismo grupo → una línea con los nombres unidos ("A + B") y
+// el precio sumado. `lineGroup` null = línea suelta (clave única por cita). Preserva
+// el orden de aparición del grupo y omite grupos con importe 0. Dentro del grupo, los
+// nombres se ordenan por `lineOrder` (el orden en que el admin escribió los servicios)
+// para que "Peinado + Maquillaje" no se muestre invertido cuando ambos comparten hora.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+function agruparItems(list: any[]): { description: string; amountPen: number }[] {
+  const orden: string[] = [];
+  const grupos = new Map<string, { items: { name: string; order: number }[]; sum: number }>();
+  for (const a of list) {
+    const key = a.lineGroup != null ? `g:${a.lineGroup}` : `s:${a.id}`;
+    if (!grupos.has(key)) { grupos.set(key, { items: [], sum: 0 }); orden.push(key); }
+    const g = grupos.get(key)!;
+    if (a.service?.name) g.items.push({ name: a.service.name, order: num(a.lineOrder) });
+    g.sum += num(a.totalPen);
+  }
+  return orden
+    .map((k) => grupos.get(k)!)
+    .filter((g) => g.sum > 0)
+    .map((g) => ({
+      // sort estable: ante lineOrder igual (datos previos = 0) conserva el orden de aparición.
+      description: g.items.slice().sort((x, y) => x.order - y.order).map((it) => it.name).join(' + ') || 'Servicio',
+      amountPen: Math.round(g.sum * 100) / 100,
+    }));
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 // Estado representativo de un grupo de citas (para mostrar el estado de la reserva).
 function estadoGrupo(estados: string[]): string {
@@ -152,6 +216,15 @@ export class PrismaReciboRepository implements ReciboRepositorio {
           },
           include: INCLUDE,
         });
+        // El recibo formal "absorbe" el adelanto de la reserva vinculada: los
+        // booking_payments del grupo se marcan como facturados en este recibo (dejan
+        // de mostrarse como cobro aparte → no se ven 2 pagos de la misma cita).
+        if (datos.bookingGroupId) {
+          await this.prisma.bookingPayment.updateMany({
+            where: { bookingGroupId: datos.bookingGroupId, invoicedByReceiptId: null },
+            data: { invoicedByReceiptId: created.id },
+          });
+        }
         return mapRow(created);
       } catch (err) {
         // P2002 = unique constraint (receiptNumber) → reintentar
@@ -165,6 +238,33 @@ export class PrismaReciboRepository implements ReciboRepositorio {
   async buscar(_ctx: ContextoTenant, id: string): Promise<ReciboPersistido | null> {
     const row = await this.prisma.receipt.findUnique({ where: { id }, include: INCLUDE });
     return row ? mapRow(row) : null;
+  }
+
+  // ── Contrato (1:1 con el recibo) ─────────────────────────────
+  async guardarContrato(_ctx: ContextoTenant, receiptId: string, contractNumber: string, datos: DatosContratoPersistir): Promise<ContratoPersistido> {
+    const data = {
+      clienteDni: datos.clienteDni ?? null,
+      serviceDate: dateOrNull(datos.serviceDate),
+      serviceTime: datos.serviceTime ?? null,
+      location: datos.location ?? null,
+      dueDate: dateOrNull(datos.dueDate),
+      extraTerms: datos.extraTerms ?? null,
+    };
+    const row = await this.prisma.contract.upsert({
+      where: { receiptId },
+      create: { receiptId, contractNumber, ...data },
+      update: data,
+    });
+    return mapContract(row);
+  }
+
+  async buscarContrato(_ctx: ContextoTenant, receiptId: string): Promise<ContratoPersistido | null> {
+    const row = await this.prisma.contract.findUnique({ where: { receiptId } });
+    return row ? mapContract(row) : null;
+  }
+
+  async marcarContratoEnviado(_ctx: ContextoTenant, receiptId: string): Promise<void> {
+    await this.prisma.contract.updateMany({ where: { receiptId }, data: { lastSentAt: new Date() } });
   }
 
   async listar(_ctx: ContextoTenant, filtros: FiltrosRecibos): Promise<ReciboPersistido[]> {
@@ -260,7 +360,7 @@ export class PrismaReciboRepository implements ReciboRepositorio {
         service: { select: { name: true } },
         package: { select: { name: true, eventType: { select: { name: true } } } },
       },
-      orderBy: [{ date: 'desc' }, { startTime: 'asc' }],
+      orderBy: [{ date: 'desc' }, { startTime: 'asc' }, { lineOrder: 'asc' }],
       take: 300,
     });
     if (appts.length === 0) return [];
@@ -305,9 +405,11 @@ export class PrismaReciboRepository implements ReciboRepositorio {
       const label = pkg
         ? (pkg.eventType?.name ? `${pkg.eventType.name} · ${pkg.name}` : pkg.name)
         : [...new Set(list.map((a) => a.service?.name).filter(Boolean))].join(', ') || 'Reserva';
+      // Sin paquete: agrupa por lineGroup (varios servicios = una línea con nombres
+      // unidos y precio sumado). null = línea suelta (clave única por cita).
       const items = pkg
         ? [{ description: label, amountPen: Math.round(total * 100) / 100 }]
-        : list.filter((a) => num(a.totalPen) > 0).map((a) => ({ description: a.service?.name || 'Servicio', amountPen: num(a.totalPen) }));
+        : agruparItems(list);
       const status = estadoGrupo(list.map((a) => a.status));
       if (!ESTADOS_RECIBO.has(status)) continue; // omitir pendientes/canceladas/no-show
 
@@ -348,5 +450,9 @@ export class PrismaReciboRepository implements ReciboRepositorio {
       });
     }
     return out.sort((a, b) => (a.date < b.date ? 1 : -1));
+  }
+
+  async detalleReserva(_ctx: ContextoTenant, bookingGroupId: string): Promise<DetalleReserva | null> {
+    return computeBookingDetail(this.prisma, bookingGroupId);
   }
 }

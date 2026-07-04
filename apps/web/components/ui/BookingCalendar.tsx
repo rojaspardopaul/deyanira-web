@@ -23,11 +23,16 @@ export default function BookingCalendar({ value, onChange, minDate }: Props) {
   return (
     <div className="w-full">
       <div className="flex justify-center mb-2">
+        {/* Estilo píldora/botón: debe NOTARSE que es clickeable (antes parecía texto suelto) */}
         <button
           type="button"
           onClick={() => setView(v => (v === 'week' ? 'month' : 'week'))}
-          className="flex items-center gap-1.5 text-[11px] font-semibold transition-colors active:scale-95"
-          style={{ color: 'rgba(255,79,162,0.85)' }}
+          className="flex items-center gap-1.5 text-[11px] font-semibold px-3.5 py-1.5 rounded-full transition-all active:scale-95 hover:brightness-110"
+          style={{
+            color: '#FF4FA2',
+            background: 'rgba(255,79,162,0.12)',
+            border: '1px solid rgba(255,79,162,0.45)',
+          }}
         >
           {view === 'week'
             ? <><CalendarDays className="w-3.5 h-3.5" /> Ver mes completo</>

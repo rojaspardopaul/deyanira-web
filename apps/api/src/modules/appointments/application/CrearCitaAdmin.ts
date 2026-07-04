@@ -30,6 +30,9 @@ export interface CrearCitaAdminComando {
   readonly guestEmail?: string | null;
   readonly notes?: string | null;
   readonly status?: string;
+  /** Cliente existente elegido en el buscador del modal. Sin él, se busca por
+   *  teléfono/email y si no existe se crea un cliente walk-in automáticamente. */
+  readonly customerId?: string | null;
 }
 
 export class CrearCitaAdmin {
@@ -77,6 +80,17 @@ export class CrearCitaAdmin {
     const franja = FranjaHoraria.de(startTime, endTime);
     const estadoBd = c.status && ESTADOS_BD.has(c.status) ? c.status : 'confirmed';
 
+    // Cliente: usa el elegido en el modal; si no hay, busca por teléfono/email y
+    // si no existe lo crea automáticamente (walk-in) con los datos disponibles.
+    let customerId: string | null = c.customerId && UUID_RE.test(c.customerId) ? c.customerId : null;
+    if (!customerId) {
+      customerId = await this.citas.asegurarClienteWalkIn(ctx, {
+        nombre: String(c.guestName).slice(0, 100).trim(),
+        telefono: c.guestPhone ? String(c.guestPhone).slice(0, 20) : null,
+        email: c.guestEmail ? String(c.guestEmail).slice(0, 100) : null,
+      });
+    }
+
     // Conflicto: si hay estilista específico, no debe solapar otra cita activa
     if (resolvedStaffId) {
       const conflicto = await this.citas.buscarConflictoAdmin(ctx, {
@@ -92,6 +106,7 @@ export class CrearCitaAdmin {
     }
 
     return this.citas.crearAdmin(ctx, {
+      customerId,
       staffId: resolvedStaffId,
       serviceId,
       fecha: date,

@@ -30,6 +30,11 @@ export interface ActualizarCitaComando {
   readonly date?: string;
   readonly startTime?: string;
   readonly endTime?: string;
+  // Lugar / servicio a domicilio. `atHome` presente (aunque sea false) = editar ubicación.
+  readonly atHome?: boolean;
+  readonly atHomeAddress?: string | null;
+  readonly atHomeDistrict?: string | null;
+  readonly clientPickup?: boolean;
 }
 
 export class ActualizarCita {
@@ -49,6 +54,7 @@ export class ActualizarCita {
       endTime?: string;
       staff?: { staffId: string | null };
       notas?: { valor: string | null };
+      ubicacion?: CambiosCitaAdmin['ubicacion'];
     } = {};
 
     // ── Estado ──
@@ -120,6 +126,21 @@ export class ActualizarCita {
     // ── Notas ──
     if (c.notes !== undefined) {
       cambios.notas = { valor: c.notes ? String(c.notes).slice(0, 500) : null };
+    }
+
+    // ── Lugar / a domicilio ── (`atHome` presente = editar ubicación)
+    if (c.atHome !== undefined) {
+      const aDomicilio = Boolean(c.atHome);
+      const direccion = c.atHomeAddress ? String(c.atHomeAddress).trim().slice(0, 200) : '';
+      if (aDomicilio && !direccion) {
+        throw new SolicitudCitaInvalidaError('La dirección es obligatoria para servicio a domicilio');
+      }
+      cambios.ubicacion = {
+        aDomicilio,
+        direccion: aDomicilio ? direccion : null,
+        distrito: aDomicilio && c.atHomeDistrict ? String(c.atHomeDistrict).slice(0, 80) : null,
+        recogeCliente: aDomicilio ? Boolean(c.clientPickup) : false,
+      };
     }
 
     if (Object.keys(cambios).length === 0) {

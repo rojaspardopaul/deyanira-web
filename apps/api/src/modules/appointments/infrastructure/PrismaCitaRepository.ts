@@ -1,6 +1,7 @@
 // Adaptador de persistencia con Prisma. ÚNICO lugar del módulo donde se importa
 // Prisma. Implementa el puerto CitaRepositorio. Réplica fiel de las queries legacy.
 
+import { randomUUID } from 'crypto';
 import type { PrismaClient } from '@prisma/client';
 import type { ContextoTenant } from '../../../shared/context/ContextoTenant';
 import type { Cita } from '../domain/Cita';
@@ -117,6 +118,31 @@ export class PrismaCitaRepository implements CitaRepositorio {
       update: { email: datos.email || undefined },
       create: { id: datos.id, name: datos.nombre, email: datos.email },
     });
+  }
+
+  async asegurarClienteWalkIn(
+    _ctx: ContextoTenant,
+    datos: { nombre: string; telefono: string | null; email: string | null },
+  ): Promise<string> {
+    // Dedupe solo por teléfono/email (el nombre es ambiguo). Sin contacto, se crea
+    // igual (walk-in con UUID propio, sin cuenta Supabase).
+    const or: Array<{ phone: string } | { email: string }> = [];
+    if (datos.telefono) or.push({ phone: datos.telefono });
+    if (datos.email) or.push({ email: datos.email });
+    if (or.length > 0) {
+      const existente = await this.prisma.customer.findFirst({ where: { OR: or }, select: { id: true } });
+      if (existente) return existente.id;
+    }
+    const creado = await this.prisma.customer.create({
+      data: {
+        id: randomUUID(),
+        name: datos.nombre,
+        phone: datos.telefono,
+        email: datos.email,
+      },
+      select: { id: true },
+    });
+    return creado.id;
   }
 
   async guardar(_ctx: ContextoTenant, cita: Cita): Promise<CitaPersistida> {
@@ -238,7 +264,9 @@ export class PrismaCitaRepository implements CitaRepositorio {
     const orderBy = [{ date: 'asc' as const }, { startTime: 'asc' as const }];
     const pg = parsePagination(query);
     if (pg.hasPage) {
-      return paginate(this.prisma.appointment, { where, include: INCLUDE_LISTA_ADMIN, orderBy }, pg);
+      const envelope = await paginate(this.prisma.appointment, { where, include: INCLUDE_LISTA_ADMIN, orderBy }, pg);
+      await this.adjuntarPagosDeReserva(envelope.items as unknown as Array<Record<string, unknown>>);
+      return envelope;
     }
     const rows = await this.prisma.appointment.findMany({
       where,
@@ -246,7 +274,33 @@ export class PrismaCitaRepository implements CitaRepositorio {
       orderBy,
       take: 2000,
     });
+    await this.adjuntarPagosDeReserva(rows as unknown as Array<Record<string, unknown>>);
     return rows as unknown as CitaPersistida[];
+  }
+
+  /** Adjunta el BookingPayment (adelanto) de cada grupo de reserva como
+   *  `bookingPayment` en sus citas — la UI admin muestra pagos/comprobantes. */
+  private async adjuntarPagosDeReserva(rows: Array<Record<string, unknown>>): Promise<void> {
+    const groupIds = Array.from(
+      new Set(rows.map((r) => r.bookingGroupId as string | null).filter((id): id is string => !!id)),
+    );
+    if (groupIds.length === 0) return;
+    const pagos = await this.prisma.bookingPayment.findMany({
+      where: { bookingGroupId: { in: groupIds } },
+      select: {
+        id: true, bookingGroupId: true, status: true, method: true,
+        totalPen: true, depositPen: true, paidPen: true, balancePen: true,
+        proofImageUrl: true, receiptNumber: true, createdAt: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    // Un pago por grupo (el más reciente).
+    const porGrupo = new Map<string, (typeof pagos)[number]>();
+    for (const p of pagos) if (!porGrupo.has(p.bookingGroupId)) porGrupo.set(p.bookingGroupId, p);
+    for (const r of rows) {
+      const gid = r.bookingGroupId as string | null;
+      r.bookingPayment = gid ? porGrupo.get(gid) ?? null : null;
+    }
   }
 
   async buscarServicioBasico(_ctx: ContextoTenant, serviceId: string): Promise<{ pricePen: unknown } | null> {
@@ -257,6 +311,7 @@ export class PrismaCitaRepository implements CitaRepositorio {
   async crearAdmin(_ctx: ContextoTenant, d: DatosCitaAdmin): Promise<CitaPersistida> {
     const row = await this.prisma.appointment.create({
       data: {
+        customerId: d.customerId ?? null,
         staffId: d.staffId,
         onDutyStaff: !d.staffId,
         serviceId: d.serviceId,
@@ -321,16 +376,17 @@ export class PrismaCitaRepository implements CitaRepositorio {
 
   async buscarGrupoPorBookingGroup(
     _ctx: ContextoTenant,
-    params: { bookingGroupId: string; fecha: string },
+    params: { bookingGroupId: string; fecha?: string | null },
   ): Promise<CitaPersistida[]> {
     const rows = await this.prisma.appointment.findMany({
       where: {
         bookingGroupId: params.bookingGroupId,
-        date: new Date(`${params.fecha}T12:00:00Z`),
+        // Sin fecha: TODO el grupo (incluye adicionales en otras fechas, p. ej. prueba de novia).
+        ...(params.fecha ? { date: new Date(`${params.fecha}T12:00:00Z`) } : {}),
         status: { in: ESTADOS_ACTIVOS_BD },
       },
       include: INCLUDE_GRUPO_ADMIN,
-      orderBy: { startTime: 'asc' },
+      orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
     });
     return rows as unknown as CitaPersistida[];
   }
@@ -376,6 +432,14 @@ export class PrismaCitaRepository implements CitaRepositorio {
       data.onDutyStaff = !cambios.staff.staffId;
     }
     if (cambios.notas) data.notes = cambios.notas.valor;
+    if (cambios.ubicacion) {
+      const u = cambios.ubicacion;
+      data.atHome = u.aDomicilio;
+      data.atHomeAddress = u.aDomicilio ? u.direccion : null;
+      data.atHomeDistrict = u.aDomicilio ? u.distrito : null;
+      data.clientPickup = u.aDomicilio ? Boolean(u.recogeCliente) : false;
+      data.atHomeExtraPen = null; // informativo: el admin no recalcula recargo aquí
+    }
 
     const row = await this.prisma.appointment.update({
       where: { id },
@@ -390,6 +454,8 @@ export class PrismaCitaRepository implements CitaRepositorio {
       // Verifica conflictos por estilista (lógica compartida con el lote).
       await assertNoConflicts(tx, d.lineas);
 
+      const dom = d.domicilio;
+      const aDomicilio = Boolean(dom?.aDomicilio);
       const created: CitaPersistida[] = [];
       for (let i = 0; i < d.lineas.length; i++) {
         const ln = d.lineas[i];
@@ -410,6 +476,15 @@ export class PrismaCitaRepository implements CitaRepositorio {
             guestName: d.solicitante.guestName,
             guestPhone: d.solicitante.guestPhone,
             guestEmail: d.solicitante.guestEmail,
+            lineGroup: ln.lineGroup ?? null,
+            // Posición en la reserva = orden de entrada (lineas ya viene en ese orden).
+            // Recibo/contrato/correo usan lineOrder para respetar el orden escrito.
+            lineOrder: i,
+            // Lugar / a domicilio (informativo, mismo para todas las citas del paquete)
+            atHome: aDomicilio,
+            atHomeAddress: aDomicilio ? dom!.direccion : null,
+            atHomeDistrict: aDomicilio ? dom!.distrito : null,
+            clientPickup: aDomicilio ? Boolean(dom!.recogeCliente) : false,
           },
           include: INCLUDE,
         });
@@ -437,7 +512,8 @@ export class PrismaCitaRepository implements CitaRepositorio {
             proofImageUrl: d.deposito.proofImageUrl,
             receiptNumber,
             verifiedBy: d.deposito.verifiedBy,
-            verifiedAt: new Date(),
+            // Fecha real del pago (la que el recibo/contrato muestran); default = ahora.
+            verifiedAt: d.deposito.paidAt || new Date(),
           },
         });
         payment = pago as unknown as PagoPersistido;

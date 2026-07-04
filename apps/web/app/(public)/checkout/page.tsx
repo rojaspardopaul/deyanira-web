@@ -11,8 +11,8 @@ import { useCart, type CartItem } from '@/components/shop/CartProvider';
 import { LIMA_DISTRICTS } from '@/lib/districts';
 import { setShippingRates, shippingForOrder, freeShippingThreshold } from '@/lib/shipping';
 import { useCulqi, closeCulqi } from '@/components/payments/useCulqi';
+import Turnstile from '@/components/ui/Turnstile';
 
-const TEST_CUSTOMER_EMAIL = (process.env.NEXT_PUBLIC_TEST_CUSTOMER_EMAIL || 'test.customer@deyanira.pe').toLowerCase();
 const money = (n: number) => `S/ ${n.toFixed(2)}`;
 
 type OrderSnapshot = { items: CartItem[]; subtotal: number; shipping: number; discount: number; total: number };
@@ -44,6 +44,9 @@ function CheckoutContent() {
   const [proofDone, setProofDone] = useState(false);
   const [proofError, setProofError] = useState('');
   const processingRef = useRef(false);   // cobro con tarjeta en curso (evita doble procesamiento)
+  // Anti-bot (igual que el wizard de reservas): token Turnstile + honeypot
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [honeypot, setHoneypot] = useState('');
 
   useEffect(() => { setMounted(true); }, []);
 
@@ -100,11 +103,11 @@ function CheckoutContent() {
   const shipping = shippingForOrder({ subtotal, district: form.district, pickupInStore: pickup });
   const total = Math.max(0, subtotal - discount) + shipping;
   const freeOver = freeShippingThreshold();
-  const normalizedEnteredEmail = form.email.trim().toLowerCase();
   // Llave pública de Culqi: fuente única en el backend (settings públicos), igual
   // que la pantalla de reservas. Fallback a env por compatibilidad.
   const CULQI_PK = (settings?.culqiPublicKey as string) || process.env.NEXT_PUBLIC_CULQI_PUBLIC_KEY || '';
-  const canUseCard = Boolean(CULQI_PK) && (currentUserEmail.toLowerCase() === TEST_CUSTOMER_EMAIL || normalizedEnteredEmail === TEST_CUSTOMER_EMAIL);
+  // Pago con tarjeta habilitado para cualquier cliente con sesión iniciada.
+  const canUseCard = Boolean(CULQI_PK) && currentUserEmail.trim() !== '';
   // Una vez creado el pedido (Yape registrado o pedido de tarjeta en curso) no se
   // puede editar entrega ni cambiar de método: bloquea la navegación del stepper.
   const committed = placed || Boolean(culqiOrderId);
@@ -157,6 +160,8 @@ function CheckoutContent() {
       shipEmail: form.email || undefined,
       shipAddress: pickup ? 'Recojo en el salón (Cieneguilla)' : form.address,
       shipDistrict: pickup ? 'Cieneguilla' : form.district,
+      turnstileToken: turnstileToken || undefined,
+      website: honeypot || undefined,
     };
   }
 
@@ -252,7 +257,7 @@ function CheckoutContent() {
 
   // Abre el formulario de tarjeta de Culqi (validando requisitos primero).
   function openCardPopup() {
-    if (!canUseCard) { setError('El pago con tarjeta solo está habilitado para el usuario de pruebas.'); return; }
+    if (!canUseCard) { setError('Inicia sesión con tu cuenta para pagar con tarjeta.'); return; }
     if (!form.email) { setError('Necesitamos tu correo para pagar con tarjeta. Edítalo en “Datos de entrega”.'); return; }
     if (!culqiReady) { setError('La pasarela de pago está cargando, intenta de nuevo en unos segundos.'); return; }
     setError('');
@@ -574,7 +579,7 @@ function CheckoutContent() {
                   <div className="grid grid-cols-2 gap-3">
                     {[
                       { id: 'yape' as const, label: 'Yape / Plin', icon: '📱', desc: 'Paga al número del salón' },
-                      { id: 'culqi' as const, label: 'Tarjeta', icon: '💳', desc: canUseCard ? 'Visa / Mastercard' : 'Solo para el usuario de pruebas' },
+                      { id: 'culqi' as const, label: 'Tarjeta', icon: '💳', desc: canUseCard ? 'Visa / Mastercard' : 'Inicia sesión para pagar con tarjeta' },
                     ].map(({ id, label, icon, desc }) => {
                       const isDisabled = id === 'culqi' && !canUseCard;
                       const onPick = () => {
@@ -605,6 +610,18 @@ function CheckoutContent() {
                       <span>Se abrirá el formulario seguro de Culqi para ingresar tu tarjeta. Si lo cerraste, pulsa <strong>Pagar con tarjeta</strong>. El pedido se confirma solo si el pago es aprobado.</span>
                     </div>
                   )}
+                  {/* Anti-bot: honeypot oculto (los bots lo rellenan) + Turnstile */}
+                  <input
+                    type="text"
+                    name="website"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    aria-hidden="true"
+                    value={honeypot}
+                    onChange={(e) => setHoneypot(e.target.value)}
+                    style={{ position: 'absolute', left: '-9999px', width: 1, height: 1, opacity: 0 }}
+                  />
+                  <Turnstile onToken={setTurnstileToken} className="flex justify-center" />
                   <button type="button" onClick={() => goToStep(2)} className="text-sm text-gray-500 hover:text-gray-800 flex items-center gap-1">
                     <ChevronLeft className="w-4 h-4" /> Volver al resumen
                   </button>

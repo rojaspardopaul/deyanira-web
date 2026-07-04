@@ -24,6 +24,25 @@ function fmtDateLong(d) {
   return `${day} de ${months[m - 1]} de ${y}`;
 }
 
+// Para timestamps REALES (createdAt = now()): la fecha del calendario en
+// America/Lima. Evita el corrimiento a +1 día cerca de medianoche (createdAt en
+// UTC). NO usar para fechas date-only de citas (esas se cortan del ISO).
+function fmtDateLongTs(v) {
+  const d = v instanceof Date ? v : new Date(v);
+  if (isNaN(d.getTime())) return fmtDateLong(v);
+  return fmtDateLong(d.toLocaleDateString('en-CA', { timeZone: 'America/Lima' }));
+}
+
+// "HH:mm" (24h) → "1:30 p.m." (para el cronograma de servicios).
+function fmt12(hhmm) {
+  if (!hhmm || typeof hhmm !== 'string' || !hhmm.includes(':')) return '';
+  const [h, m] = hhmm.split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return '';
+  const period = h < 12 ? 'a.m.' : 'p.m.';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${String(m).padStart(2, '0')} ${period}`;
+}
+
 const METHOD_LABEL = {
   culqi: 'Tarjeta (Culqi)',
   yape: 'Yape',
@@ -46,15 +65,17 @@ const STATUS_LABEL = {
  *                               items: [{description, qty, unitPen, amountPen}],
  *                               payments: [{amountPen, method, paidAt, note}])
  * @param {object} [args.salon]  Setting (salonName, address, district, city, phone, whatsapp, logoUrl)
+ * @param {object} [args.booking]  Detalle de la reserva (computeBookingDetail): fechas
+ *                               reales por servicio (día central + prueba anticipada).
  * @returns {string} HTML completo
  */
-function renderReceiptHtml({ receipt, salon = {} }) {
+function renderReceiptHtml({ receipt, salon = {}, booking = null }) {
   const salonName = salon.salonName || 'Deyanira Makeup Beauty';
   const salonAddr = [salon.address, salon.district, salon.city || 'Lima'].filter(Boolean).join(', ');
   const salonPhone = salon.whatsapp || salon.phone || '';
   const logo = typeof salon.logoUrl === 'string' && /^https?:\/\//.test(salon.logoUrl) ? salon.logoUrl : '';
 
-  const fechaEmision = fmtDateLong(receipt.createdAt || new Date());
+  const fechaEmision = fmtDateLongTs(receipt.createdAt || new Date());
   const total = Number(receipt.totalPen || 0);
   const pagado = Number(receipt.paidPen || 0);
   const saldo = Number(receipt.balancePen != null ? receipt.balancePen : total - pagado);
@@ -78,6 +99,20 @@ function renderReceiptHtml({ receipt, salon = {} }) {
         <td class="amt">${money(p.amountPen)}</td>
       </tr>`).join('')
     : `<tr><td class="desc"><span class="sub">Sin pagos registrados aún</span></td><td class="amt"></td></tr>`;
+
+  // Fechas reales del servicio (día central + prueba anticipada), desde la reserva.
+  const schedAppts = booking && Array.isArray(booking.appointments) ? booking.appointments : [];
+  const schedHtml = schedAppts.length
+    ? `<p class="sectlabel">Fechas del servicio</p>
+      <table class="items">
+        <thead><tr><th>Servicio</th><th>Fecha</th><th class="r">Hora</th></tr></thead>
+        <tbody>${schedAppts.map((a) => `<tr>
+          <td class="desc"><span class="bullet">◆</span> ${esc(a.serviceName)}${a.isTrial ? ' <span class="sub" style="display:inline;">— prueba (fecha anticipada)</span>' : ''}</td>
+          <td class="desc">${esc(fmtDateLong(a.date))}</td>
+          <td class="amt">${esc(fmt12(a.startTime))}</td>
+        </tr>`).join('')}</tbody>
+      </table>`
+    : '';
 
   const headerBrand = logo
     ? `<img src="${esc(logo)}" alt="${esc(salonName)}" class="logo" />`
@@ -165,6 +200,8 @@ function renderReceiptHtml({ receipt, salon = {} }) {
         <thead><tr><th>Detalle</th><th class="r">Importe</th></tr></thead>
         <tbody>${itemRows}</tbody>
       </table>
+
+      ${schedHtml}
 
       <p class="sectlabel">Historial de pagos</p>
       <table class="items">

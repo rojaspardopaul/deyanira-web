@@ -17,6 +17,7 @@ import { ConfirmarGrupoCitas } from './application/ConfirmarGrupoCitas';
 import { RechazarGrupoCitas } from './application/RechazarGrupoCitas';
 import { ActualizarCita } from './application/ActualizarCita';
 import { CrearPaqueteAdmin } from './application/CrearPaqueteAdmin';
+import { CrearReservaAMedida } from './application/CrearReservaAMedida';
 
 import { PrismaCitaRepository } from './infrastructure/PrismaCitaRepository';
 import { PrismaCalculadoraPrecios } from './infrastructure/PrismaCalculadoraPrecios';
@@ -40,6 +41,7 @@ export interface ModuloCitas {
   readonly rechazarGrupoCitas: RechazarGrupoCitas;
   readonly actualizarCita: ActualizarCita;
   readonly crearPaqueteAdmin: CrearPaqueteAdmin;
+  readonly crearReservaAMedida: CrearReservaAMedida;
 }
 
 /** Construye el módulo de citas con sus dependencias reales (Prisma, email, reloj). */
@@ -65,6 +67,7 @@ export function crearModuloCitas(): ModuloCitas {
     rechazarGrupoCitas: new RechazarGrupoCitas(repo, notificador),
     actualizarCita: new ActualizarCita(repo, notificador),
     crearPaqueteAdmin: new CrearPaqueteAdmin(catalogo, repo, scheduler, reloj, notificador),
+    crearReservaAMedida: new CrearReservaAMedida(catalogo, repo, scheduler, reloj, notificador),
   };
 }
 
