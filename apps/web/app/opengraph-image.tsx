@@ -1,5 +1,8 @@
-// Open Graph image dinámico para la home.
-// Next 14 lo genera en build/edge runtime. Tamaño 1200×630 (estándar OG).
+// Open Graph image dinámico para la home (preview al compartir en WhatsApp,
+// Facebook, etc.). Next 14 lo genera en build/edge runtime. Tamaño 1200×630.
+//
+// Usa el LOGO REAL (public/logo-dark.png, dorado sobre fondo oscuro) en vez de
+// texto plano: el preview debe verse igual que la marca.
 //
 // Para overrides por ruta, crea `app/(public)/<ruta>/opengraph-image.tsx`
 // con el mismo patrón.
@@ -12,6 +15,11 @@ export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
 export default async function Image() {
+  // El logo se incrusta como ArrayBuffer (el edge runtime no sirve /public por URL relativa).
+  const logoData = await fetch(new URL('../public/logo-dark.png', import.meta.url)).then(
+    (res) => res.arrayBuffer(),
+  );
+
   return new ImageResponse(
     (
       <div
@@ -23,7 +31,6 @@ export default async function Image() {
           alignItems: 'center',
           justifyContent: 'center',
           background: 'linear-gradient(135deg, #100815 0%, #1a0510 50%, #100815 100%)',
-          fontFamily: 'serif',
           position: 'relative',
         }}
       >
@@ -41,39 +48,24 @@ export default async function Image() {
           background: 'linear-gradient(90deg, transparent, #d4af37, transparent)',
         }} />
 
-        {/* Brand */}
+        {/* Marca: logo real */}
         <div style={{
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          gap: 18,
+          gap: 22,
         }}>
-          <div style={{
-            fontSize: 16,
-            letterSpacing: 14,
-            color: 'rgba(212,175,55,0.55)',
-            textTransform: 'uppercase',
-            fontFamily: 'sans-serif',
-          }}>
-            Makeup Beauty
-          </div>
-
-          <div style={{
-            fontSize: 120,
-            fontWeight: 800,
-            letterSpacing: 8,
-            color: '#d4af37',
-            lineHeight: 1,
-          }}>
-            DEYANIRA
-          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text */}
+          {/* @ts-expect-error satori acepta ArrayBuffer como src */}
+          <img src={logoData} width={561} height={297} />
 
           <div style={{
             fontSize: 28,
             color: '#fff',
             fontStyle: 'italic',
             opacity: 0.85,
-            marginTop: 18,
+            marginTop: 6,
+            fontFamily: 'serif',
           }}>
             Salón de belleza profesional en Cieneguilla, Lima
           </div>
@@ -81,7 +73,7 @@ export default async function Image() {
           <div style={{
             fontSize: 18,
             color: 'rgba(255,255,255,0.55)',
-            marginTop: 10,
+            marginTop: 4,
             display: 'flex',
             gap: 24,
             fontFamily: 'sans-serif',
@@ -102,7 +94,7 @@ export default async function Image() {
           color: 'rgba(255,255,255,0.45)',
           fontFamily: 'sans-serif',
         }}>
-          deyanira.pe
+          deyaniramakeup.pe
         </div>
       </div>
     ),
