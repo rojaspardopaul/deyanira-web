@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { api } from '@/lib/api';
+import { fmtTime12, fmtDateOnly, dateOnlyYMD } from '@/lib/time';
+import { toISO } from '@/lib/period';
 import { Calendar, ShoppingBag, LogOut, ChevronRight, Settings } from 'lucide-react';
 import { useLoading } from '@/lib/loading';
 
@@ -48,8 +50,11 @@ export default function MiCuentaPage() {
   const name = (userData?.name as string) || (user?.email as string) || 'Cliente';
   const email = user?.email as string;
 
+  // Comparación por YYYY-MM-DD (sin zona horaria): con `new Date(a.date)` una
+  // cita de HOY quedaba "en el pasado" (medianoche UTC = 7 p.m. de ayer en Lima).
+  const todayYMD = toISO(new Date());
   const nextApt = appointments.find(
-    (a) => (a.status === 'pending' || a.status === 'confirmed') && new Date(a.date as string) >= new Date()
+    (a) => (a.status === 'pending' || a.status === 'confirmed') && dateOnlyYMD(a.date as string) >= todayYMD
   );
   const pendingOrders = orders.filter((o) => o.status === 'pending' || o.status === 'processing');
 
@@ -97,10 +102,7 @@ export default function MiCuentaPage() {
                 <p className="text-xs font-semibold uppercase tracking-wider text-primary-600 mb-1">Próxima cita</p>
                 <p className="font-bold text-gray-900">{(nextApt.service as Record<string, unknown>)?.name as string}</p>
                 <p className="text-sm text-gray-600">
-                  {new Date(nextApt.date as string).toLocaleDateString('es-PE', {
-                    weekday: 'short', day: 'numeric', month: 'short',
-                    timeZone: 'America/Lima',
-                  })} · {nextApt.startTime as string}
+                  {fmtDateOnly(nextApt.date as string, { weekday: 'short', day: 'numeric', month: 'short' })} · {fmtTime12(nextApt.startTime as string)}
                 </p>
               </div>
               <span className={`text-xs font-semibold px-3 py-1 rounded-full ${

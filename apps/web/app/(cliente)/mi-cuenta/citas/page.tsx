@@ -7,7 +7,7 @@ import { createClient } from '@/lib/supabase/client';
 import { api } from '@/lib/api';
 import { useLoading } from '@/lib/loading';
 import { useSalonSettings } from '@/lib/useSalonSettings';
-import { fmtTime12 } from '@/lib/time';
+import { fmtTime12, fmtDateOnly } from '@/lib/time';
 import { Calendar, ChevronLeft, Clock, MessageCircle } from 'lucide-react';
 
 const STATUS_LABEL: Record<string, { label: string; color: string }> = {
@@ -110,14 +110,10 @@ function AppointmentCard({ apt }: { apt: Record<string, unknown> }) {
   const settings = useSalonSettings();
   const WHATSAPP_NUMBER = (settings?.whatsapp || process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || '51999999999').replace(/\D/g, '');
   const serviceName = (apt.service as Record<string, unknown>)?.name as string;
-  const dateStr = apt.date
-    ? new Date(apt.date as string).toLocaleDateString('es-PE', {
-        weekday: 'long', day: 'numeric', month: 'long',
-        timeZone: 'America/Lima',
-      })
-    : '';
+  // fmtDateOnly evita el corrimiento de día (la fecha llega como medianoche UTC).
+  const dateStr = fmtDateOnly(apt.date as string, { weekday: 'long', day: 'numeric', month: 'long' });
   const waText = encodeURIComponent(
-    `Hola, quisiera cancelar mi cita de ${serviceName} el ${dateStr} a las ${apt.startTime}.`
+    `Hola, quisiera cancelar mi cita de ${serviceName} el ${dateStr} a las ${fmtTime12(apt.startTime as string)}.`
   );
 
   return (
@@ -137,10 +133,7 @@ function AppointmentCard({ apt }: { apt: Record<string, unknown> }) {
       <div className="flex items-center gap-4 text-sm text-gray-600">
         <span className="flex items-center gap-1">
           <Calendar className="w-3.5 h-3.5 text-gray-400" />
-          {new Date(apt.date as string).toLocaleDateString('es-PE', {
-            weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
-            timeZone: 'America/Lima',
-          })}
+          {fmtDateOnly(apt.date as string)}
         </span>
         <span className="flex items-center gap-1">
           <Clock className="w-3.5 h-3.5 text-gray-400" />
