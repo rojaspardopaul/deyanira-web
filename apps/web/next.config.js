@@ -23,8 +23,8 @@ const csp = [
   `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`,
   `font-src 'self' https://fonts.gstatic.com data:`,
   `img-src 'self' data: blob: https://res.cloudinary.com https://*.supabase.co https://www.google-analytics.com`,
-  `connect-src 'self' ${apiOrigin} ${supabaseOrigin} https://res.cloudinary.com https://*.supabase.co wss://*.supabase.co https://api.culqi.com https://secure.culqi.com https://www.google-analytics.com https://challenges.cloudflare.com`.trim(),
-  `frame-src 'self' https://checkout.culqi.com https://www.google.com https://maps.google.com https://challenges.cloudflare.com`,
+  `connect-src 'self' ${apiOrigin} ${supabaseOrigin} https://res.cloudinary.com https://*.supabase.co wss://*.supabase.co https://api.culqi.com https://secure.culqi.com https://checkoutview.culqi.com https://www.google-analytics.com https://challenges.cloudflare.com`.trim(),
+  `frame-src 'self' https://checkout.culqi.com https://checkoutview.culqi.com https://www.google.com https://maps.google.com https://challenges.cloudflare.com`,
   `media-src 'self' blob: https://res.cloudinary.com https://*.supabase.co`,
   `object-src 'none'`,
   `base-uri 'self'`,
@@ -35,7 +35,6 @@ const csp = [
 
 const securityHeaders = [
   { key: 'Content-Security-Policy', value: csp },
-  { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   { key: 'X-DNS-Prefetch-Control', value: 'on' },
